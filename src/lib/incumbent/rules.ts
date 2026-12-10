@@ -1,0 +1,242 @@
+// Existing strategy as a contender ("Incumbent"): pure rules only.
+// The Incumbent's scores come from the existing current-position records
+// (Stage 10/11/13) under the unchanged rubric; nothing here rescored anything.
+import { STAGE_10_FLOORS, STAGE_10_WEIGHTED_MAX } from '../stage12-filter';
+import { validateVerdict, type Reason } from '../validate-mode';
+import { Stage10CurrentPositionSchema, Stage11CurrentPositionSchema, Stage13CurrentPositionSchema } from '../structured-output';
+
+// ── Named constants (every threshold lives here) ───────────────────────────
+export const INCUMBENT_LEVELS = ['Brand positioning', 'Brand platform'] as const;
+export const REFUSED_LEVELS = ['Campaign line', 'Tagline'] as const;
+export const ENACTMENT_VALUES = ['Fully used', 'Partly used', 'Not used', 'Unknown'] as const;
+export const REQUIRED_CHANNELS = ['campaigns', 'website', 'social', 'press'] as const;
+export const SEARCH_PERIOD_MONTHS = 24;
+export const MIN_ITEMS_PER_MARKET = 6;
+export const MIN_CHANNELS_PER_MARKET = 3;
+export const MIN_SPREAD_MONTHS = 12;
+/** Below this share of items supporting the Incumbent, failed checks read as Weak rather than Inconsistent. */
+export const WEAK_SUPPORT_SHARE = 0.5;
+/** A BG proposition beating the Incumbent by this share of the Stage 10 weighted scale raises the flag. */
+export const MATERIAL_MARGIN_FRACTION = 0.1;
+export const MATERIAL_MARGIN_POINTS = MATERIAL_MARGIN_FRACTION * STAGE_10_WEIGHTED_MAX;
+export const STRONGER_ALTERNATIVE_FLAG = 'Stronger alternative available';
+export const CARD_DISPLAY_RULE = 'expandable full text on every card';
+export const INCUMBENT_LABEL = 'client_supplied';
+
+export type IncumbentLevel = (typeof INCUMBENT_LEVELS)[number];
+export type Enactment = (typeof ENACTMENT_VALUES)[number];
+export type Channel = (typeof REQUIRED_CHANNELS)[number];
+export type Scope = { kind: 'global' } | { kind: 'markets'; markets: string[] };
+
+// ── Level and scope ────────────────────────────────────────────────────────
+export function requireIncumbentLevel(level: unknown): IncumbentLevel {
+  if ((INCUMBENT_LEVELS as readonly unknown[]).includes(level)) return level as IncumbentLevel;
+  if ((REFUSED_LEVELS as readonly unknown[]).includes(level)) throw new Error('INCUMBENT_LEVEL_REFUSED: a campaign line or tagline cannot be tested as the existing strategy');
+  throw new Error('INCUMBENT_LEVEL_REQUIRED: choose Brand positioning or Brand platform');
+}
+export function requireScope(scope: unknown): Scope {
+  const s = scope as { kind?: unknown; markets?: unknown } | null;
+  if (s?.kind === 'global') return { kind: 'global' };
+  if (s?.kind === 'markets' && Array.isArray(s.markets)) {
+    const markets = [...new Set(s.markets.map((m) => String(m).trim()).filter(Boolean))];
+    if (markets.length) return { kind: 'markets', markets };
+  }
+  throw new Error('INCUMBENT_SCOPE_REQUIRED: choose Global, or list the markets');
+}
+/** A global statement is not evidence of local enactment: only a declaration made for that market counts. */
+export function declaredEnactment(market: string, declarations: { market: string; enactment: Enactment }[]): Enactment {
+  return declarations.find((d) => d.market.trim().toLowerCase() === market.trim().toLowerCase())?.enactment ?? 'Unknown';
+}
+
+// ── Execution rating (per market) ──────────────────────────────────────────
+export type MarketItem = { id: string; market: string; channel: string; published_on: string; url: string; retrieved_on: string; element: string; stance: 'supports' | 'contradicts' };
+export type SearchLogEntry = { market: string; channel: string; searched_on: string; query: string; items_found: number; completed: boolean; period_months: number };
+export type CheckFinding = { check: string; result: 'pass' | 'fail' | 'not_assessable'; finding: string; item_ids: string[] };
+export type ExecutionRating = 'Strong' | 'Inconsistent' | 'Weak' | 'Not visible in market' | 'Insufficient evidence';
+const sameMarket = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export function searchComplete(market: string, log: SearchLogEntry[]): boolean {
+  return REQUIRED_CHANNELS.every((ch) => log.some((e) => sameMarket(e.market, market) && e.channel === ch && e.completed && e.period_months >= SEARCH_PERIOD_MONTHS));
+}
+export function itemSpread(items: MarketItem[]) {
+  const times = items.map((i) => new Date(i.published_on).getTime()).filter(Number.isFinite);
+  const months = times.length ? (Math.max(...times) - Math.min(...times)) / (1000 * 60 * 60 * 24 * 30.4375) : 0;
+  return { items: items.length, channels: new Set(items.map((i) => i.channel)).size, months: Math.round(months * 10) / 10 };
+}
+const COMPATIBLE: Record<Enactment, ExecutionRating[] | null> = { 'Fully used': ['Strong'], 'Partly used': ['Inconsistent', 'Weak'], 'Not used': ['Not visible in market'], Unknown: null };
+
+export function executionRating(a: { market: string; log: SearchLogEntry[]; items: MarketItem[]; checks: CheckFinding[] | null; declared: Enactment }) {
+  const items = a.items.filter((i) => sameMarket(i.market, a.market));
+  const log = a.log.filter((e) => sameMarket(e.market, a.market));
+  const complete = searchComplete(a.market, log);
+  const spread = itemSpread(items);
+  const meetsSpread = spread.items >= MIN_ITEMS_PER_MARKET && spread.channels >= MIN_CHANNELS_PER_MARKET && spread.months >= MIN_SPREAD_MONTHS;
+  const assessed = (a.checks ?? []).filter((c) => c.result !== 'not_assessable');
+  const failed = assessed.filter((c) => c.result === 'fail');
+  let rating: ExecutionRating; let basis: string;
+  if (!items.length) {
+    // Never "Not visible in market" on an incomplete search.
+    rating = complete ? 'Not visible in market' : 'Insufficient evidence';
+    basis = complete ? 'Search completed across every required channel and the full period; no items found.' : 'No items found, but the search was not completed across every required channel and the full period.';
+  } else if (!meetsSpread) { rating = 'Insufficient evidence'; basis = `Items found are below the minimum spread (${MIN_ITEMS_PER_MARKET} items, ${MIN_CHANNELS_PER_MARKET} channels, ${MIN_SPREAD_MONTHS} months).`; }
+  else if (!complete) { rating = 'Insufficient evidence'; basis = 'The search was not completed across every required channel and the full period.'; }
+  else if (!assessed.length) { rating = 'Insufficient evidence'; basis = 'The consistency checks have not been applied to the items.'; }
+  else if (!failed.length) { rating = 'Strong'; basis = 'Every applicable consistency check passes across the observed channels.'; }
+  else {
+    const share = items.filter((i) => i.stance === 'supports').length / items.length;
+    rating = share >= WEAK_SUPPORT_SHARE ? 'Inconsistent' : 'Weak';
+    basis = rating === 'Inconsistent' ? 'The strategy appears, but expression varies materially.' : 'Expression is limited or fragmented, with material departures.';
+  }
+  const ok = COMPATIBLE[a.declared];
+  const disagrees = !!ok && rating !== 'Insufficient evidence' && !ok.includes(rating);
+  return {
+    market: a.market, rating, basis, search_complete: complete, spread, declared_enactment: a.declared, declared_disagrees_with_evidence: disagrees,
+    drift_findings: failed.map((c) => ({ check: c.check, finding: c.finding, item_ids: c.item_ids })),
+    not_assessable_checks: (a.checks ?? []).filter((c) => c.result === 'not_assessable').map((c) => c.check),
+    search_log_summary: REQUIRED_CHANNELS.map((ch) => { const e = log.filter((x) => x.channel === ch); return { channel: ch, searched: e.length > 0, completed: e.some((x) => x.completed), last_searched_on: e.map((x) => x.searched_on).sort().at(-1) ?? null, items_found: e.reduce((n, x) => n + x.items_found, 0) }; }),
+  };
+}
+export type ExecutionResult = ReturnType<typeof executionRating>;
+
+// ── Strategy result (run-level, from saved current-position records) ───────
+export const ADDED_REASON_CODES = ['STAGE11_ELIMINATED', 'STAGE11_REWRITE_REQUIRED', 'STAGE13_BRAND_FIT_FAILED', 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS'] as const;
+export type StrategyState = 'insufficient' | 'fail' | 'refresh' | 'pass';
+export type StrategyInput = {
+  baseline: Record<string, unknown>; bestAlternativeComposite: number | null;
+  /** Saved Stage 13 verdict on the Incumbent, when it has been through Stage 13 itself. */
+  stage13Final?: { verdict: string; section5_mode?: string | null } | null;
+};
+export function strategyResult(input: StrategyInput): { state: StrategyState; reasons: Reason[]; composite: number | null; stronger_alternative: null | { flag: typeof STRONGER_ALTERNATIVE_FLAG; margin: number; threshold: number } } {
+  // 1. Validate's existing rule separates a weak position from a weak evidence base.
+  let existing: ReturnType<typeof validateVerdict> | null = null;
+  try { existing = validateVerdict({ sourceKind: 'client', baseline: input.baseline, bestAlternativeComposite: input.bestAlternativeComposite }); }
+  catch (e) { if (!(e instanceof Error) || !e.message.startsWith('VALIDATE_VERDICT_RULE_UNRESOLVED')) throw e; }
+  if (existing?.verdict === 'INSUFFICIENT EVIDENCE') return { state: 'insufficient', reasons: existing.reasons, composite: null, stronger_alternative: null };
+  const s10 = Stage10CurrentPositionSchema.parse(input.baseline['10']);
+  const s11 = Stage11CurrentPositionSchema.parse(input.baseline['11']);
+  const s13 = Stage13CurrentPositionSchema.parse(input.baseline['13']);
+  const gap = input.bestAlternativeComposite === null ? null : Math.round((input.bestAlternativeComposite - s10.composite) * 10) / 10;
+  const stronger = gap !== null && gap >= MATERIAL_MARGIN_POINTS ? { flag: STRONGER_ALTERNATIVE_FLAG, margin: gap, threshold: MATERIAL_MARGIN_POINTS } as const : null;
+  // 2. Fails a hard floor, Stage 11 or Stage 13.
+  const fail: Reason[] = [];
+  if (s10.truth_strength.score < STAGE_10_FLOORS.truthStrength || s10.competitive_impossibility.score < STAGE_10_FLOORS.competitiveImpossibility) fail.push({ code: 'STAGE10_FLOOR_BREACHED', evidence: { truth: s10.truth_strength, competitive_impossibility: s10.competitive_impossibility } });
+  const fatal = (['T1', 'T2', 'T3', 'T4'] as const).filter((k) => s11.tests[k].result === 'CRACKS');
+  if (fatal.length) fail.push({ code: 'FATAL_T1_T4_CRACK', evidence: fatal.map((k) => ({ test: k, ...s11.tests[k] })) });
+  if (s11.verdict === 'ELIMINATED') fail.push({ code: 'STAGE11_ELIMINATED', evidence: { verdict: s11.verdict, fatal: s11.fatal } });
+  if (input.stage13Final?.verdict === 'RETURN TO STAGE 12 — RESELECT SMP') fail.push({ code: 'STAGE13_BRAND_FIT_FAILED', evidence: input.stage13Final });
+  if (fail.length) return { state: 'fail', reasons: fail, composite: s10.composite, stronger_alternative: stronger };
+  if (input.stage13Final?.verdict === 'HUMAN REVIEW REQUIRED') throw new Error(`INCUMBENT_VERDICT_RULE_UNRESOLVED: ${JSON.stringify({ stage13: input.stage13Final })}`);
+  // 3. Refresh reason codes (Validate's, plus the listed additions).
+  const refresh: Reason[] = [];
+  if (gap !== null && gap >= 10) refresh.push({ code: 'COMPOSITE_GAP_AT_LEAST_10_OF_90', evidence: { baseline: s10.composite, best: input.bestAlternativeComposite, gap } });
+  if (['VALIDATED WITH STRATEGIC NOTE', 'VALIDATED — EXPOSED'].includes(s11.verdict)) refresh.push({ code: 'STAGE11_STRATEGIC_NOTE_OR_EXPOSED', evidence: { verdict: s11.verdict, note: s11.strategic_note, exposure: s11.exposure_note } });
+  if (s11.verdict === 'REWRITTEN') refresh.push({ code: 'STAGE11_REWRITE_REQUIRED', evidence: { verdict: s11.verdict, rewrite: s11.rewrite } });
+  for (const [k, v] of Object.entries(s13.credibility)) if (v.score <= 5) refresh.push({ code: 'CREDIBILITY_AT_OR_BELOW_5', evidence: { dimension: k, ...v } });
+  if (input.stage13Final?.verdict === 'CONFIRMED WITH ADJUSTMENTS — PROCEED' && input.stage13Final.section5_mode === 'OPERATIONAL_REQUIREMENTS') refresh.push({ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS', evidence: input.stage13Final });
+  if (refresh.length) return { state: 'refresh', reasons: refresh, composite: s10.composite, stronger_alternative: stronger };
+  // 4. Passes with no Refresh reason codes.
+  return { state: 'pass', reasons: [{ code: 'FLOORS_AND_PRESSURE_TESTS_PASS', evidence: { stage10: s10.code_verdict, stage11: s11.verdict, gap, credibility: s13.credibility } }], composite: s10.composite, stronger_alternative: stronger };
+}
+export type StrategyResult = ReturnType<typeof strategyResult>;
+
+// ── Verdict (per market) ───────────────────────────────────────────────────
+export const EXECUTION_NOT_ASSESSED = 'Keep or Re-enact: execution not assessed' as const;
+export type Verdict = 'Insufficient evidence' | 'Replace' | 'Refresh' | 'Keep' | 'Re-enact' | 'Reactivate' | typeof EXECUTION_NOT_ASSESSED;
+export const VERDICTS: Verdict[] = ['Insufficient evidence', 'Replace', 'Refresh', 'Keep', 'Re-enact', 'Reactivate', EXECUTION_NOT_ASSESSED];
+const EXEC_TO_VERDICT: Record<ExecutionRating, Verdict> = { Strong: 'Keep', Inconsistent: 'Re-enact', Weak: 'Re-enact', 'Not visible in market': 'Reactivate', 'Insufficient evidence': EXECUTION_NOT_ASSESSED };
+
+export function marketVerdict(strategy: StrategyResult, execution: ExecutionResult) {
+  const primary: Verdict = strategy.state === 'insufficient' ? 'Insufficient evidence' : strategy.state === 'fail' ? 'Replace' : strategy.state === 'refresh' ? 'Refresh' : EXEC_TO_VERDICT[execution.rating];
+  const r = execution.rating;
+  const secondary = r === 'Insufficient evidence' ? 'execution not assessed' : `execution ${strategy.state === 'pass' || r === 'Strong' ? '' : 'also '}${r}`;
+  const reasons: Reason[] = [...strategy.reasons, { code: `EXECUTION_${r.toUpperCase().replace(/[^A-Z]+/g, '_')}`, evidence: { basis: execution.basis, spread: execution.spread, search_complete: execution.search_complete, drift_findings: execution.drift_findings } }];
+  return { market: execution.market, verdict: primary, secondary_note: secondary, label: primary === EXECUTION_NOT_ASSESSED ? primary : `${primary}; ${secondary}`, reasons, execution_rating: r, stronger_alternative: strategy.stronger_alternative, declared_disagrees_with_evidence: execution.declared_disagrees_with_evidence };
+}
+export type MarketVerdict = ReturnType<typeof marketVerdict>;
+
+/** The reviewer confirms the computed verdict or overrides it with a reason. Nothing sets Replace automatically. */
+export function decideMarket(computed: MarketVerdict, decision: { confirm: true } | { override: Verdict; reason: string }) {
+  if ('confirm' in decision) return { market: computed.market, computed: computed.verdict, decided: computed.verdict, overridden: false, reason: null as string | null };
+  if (!VERDICTS.includes(decision.override)) throw new Error('INCUMBENT_VERDICT_UNKNOWN');
+  if (!decision.reason?.trim()) throw new Error('INCUMBENT_OVERRIDE_REASON_REQUIRED');
+  return { market: computed.market, computed: computed.verdict, decided: decision.override, overridden: decision.override !== computed.verdict, reason: decision.reason.trim() };
+}
+
+// ── Overall position (multi-market): never averaged, never voted ───────────
+export type OverallPosition = 'Viable everywhere' | 'Viable with market exceptions' | 'Not viable' | 'Not determined';
+export function draftOverall(markets: { market: string; verdict: Verdict }[]) {
+  if (!markets.length) throw new Error('INCUMBENT_NO_MARKETS');
+  const off = markets.filter((m) => m.verdict === 'Replace' || m.verdict === 'Insufficient evidence');
+  const replace = markets.filter((m) => m.verdict === 'Replace');
+  const position: OverallPosition = !off.length ? 'Viable everywhere' : replace.length === markets.length ? 'Not viable' : off.length === markets.length ? 'Not determined' : 'Viable with market exceptions';
+  const reasons = position === 'Viable everywhere' ? ['No market returned Replace or Insufficient evidence.'] : position === 'Not viable' ? ['Every market returned Replace.'] : position === 'Not determined' ? ['No market has a verdict the evidence can defend.'] : [`${markets.length - off.length} of ${markets.length} markets hold; the exceptions are listed with their treatment.`];
+  return { position, status: 'draft — needs reviewer approval' as const, approved: false, markets: markets.map((m) => ({ ...m })), exceptions: position === 'Viable with market exceptions' ? off.map((m) => ({ market: m.market, treatment: m.verdict })) : [], reasons };
+}
+
+// ── Turnaround: link to demand ─────────────────────────────────────────────
+export const NON_BRAND_CAUSES = ['price', 'product', 'distribution'] as const;
+export function demandLink(verdict: Verdict, demandState: string) {
+  const strategyHolds = verdict === 'Keep' || verdict === 'Re-enact' || verdict === EXECUTION_NOT_ASSESSED;
+  if (strategyHolds && demandState === 'liked, not bought') return { points_to: 'non-brand causes first' as const, causes: [...NON_BRAND_CAUSES], statement: `The strategy holds (${verdict}) and the brand is liked but not bought: look first at non-brand causes (price, product, distribution).` };
+  return { points_to: null, causes: [] as string[], statement: `Verdict ${verdict}; demand state ${demandState}.` };
+}
+export const FIX_FIRST_TYPES = ['brand problem', 'execution', 'commercial problem', 'evidence problem', 'mixed'] as const;
+/** fix_first type "execution": the strategy is right; enactment is wrong. */
+export function executionFixFirst(markets: { market: string; verdict: Verdict }[]) {
+  return markets.filter((m) => m.verdict === 'Re-enact' || m.verdict === 'Reactivate').map((m) => ({ type: 'execution' as const, market: m.market, priority: 'fix first', fix: m.verdict === 'Reactivate' ? 'Put the existing strategy to use in market.' : 'Bring how the existing strategy is expressed back in line with what it says.' }));
+}
+
+// ── Which proposition goes to brand fit ────────────────────────────────────
+export const CREATIVE_DIRECTION: Partial<Record<Verdict, string>> = { Keep: 'Express the existing strategy', 'Re-enact': 'Improve how the existing strategy is expressed', Reactivate: 'Activate the existing strategy', Refresh: 'Express the refreshed strategy', Replace: 'Express the replacement' };
+export type Handover = { blocked: true; reason: string } | { blocked: false; source: 'incumbent' | 'bg_proposition'; proposition: string; verdict: Verdict; creative_direction: string; choice_reason: string | null };
+export function handover(a: { verdict: Verdict; incumbent: string; approvedBgProposition?: string | null; explicitChoice?: { source: 'incumbent' | 'bg_proposition'; proposition: string; reason: string; direction: string } | null }): Handover {
+  if (a.verdict === 'Insufficient evidence' || a.verdict === EXECUTION_NOT_ASSESSED) {
+    const c = a.explicitChoice;
+    if (!c || !c.reason.trim() || !c.proposition.trim()) return { blocked: true, reason: 'The reviewer must choose which proposition proceeds, with a reason.' };
+    return { blocked: false, source: c.source, proposition: c.source === 'incumbent' ? a.incumbent : c.proposition, verdict: a.verdict, creative_direction: c.direction.trim() || 'As chosen', choice_reason: c.reason.trim() };
+  }
+  if (a.verdict === 'Replace') {
+    // The highest-scoring BG proposition never proceeds by default.
+    if (!a.approvedBgProposition?.trim()) return { blocked: true, reason: 'The reviewer must approve which BG proposition replaces the existing strategy.' };
+    return { blocked: false, source: 'bg_proposition', proposition: a.approvedBgProposition, verdict: a.verdict, creative_direction: CREATIVE_DIRECTION.Replace!, choice_reason: null };
+  }
+  return { blocked: false, source: 'incumbent', proposition: a.incumbent, verdict: a.verdict, creative_direction: CREATIVE_DIRECTION[a.verdict]!, choice_reason: null };
+}
+
+// ── Blind selection: format only ───────────────────────────────────────────
+export type BlindCard = { card_id: string; text: string; display_rule: typeof CARD_DISPLAY_RULE };
+function seeded(seed: string) { let h = 2166136261; for (const c of seed) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h += 0x6d2b79f5; let t = Math.imul(h ^ (h >>> 15), 1 | h); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/** Adds the Incumbent among the candidate cards with its full wording, in a stable shuffled order. The key stays server-side until the reveal. */
+export function buildBlindCards(candidates: string[], incumbent: string, seed: string) {
+  const all = [...candidates.map((text) => ({ text, incumbent: false })), { text: incumbent, incumbent: true }];
+  const rnd = seeded(seed);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j]!, all[i]!]; }
+  const cards: BlindCard[] = all.map((c, i) => ({ card_id: `card-${i + 1}`, text: c.text, display_rule: CARD_DISPLAY_RULE }));
+  const incumbentCardId = cards[all.findIndex((c) => c.incumbent)]!.card_id;
+  const cardText = cards.find((c) => c.card_id === incumbentCardId)!.text;
+  return { cards, key: { incumbent_card_id: incumbentCardId }, side_by_side: { extraction: incumbent, card: cardText, identical: cardText === incumbent } };
+}
+
+// ── Decision order: blind pick → reveal → verdict decision ─────────────────
+export type DecisionState = { blind_pick_saved_at: string | null; revealed_at: string | null; decided_at: string | null };
+export function requireReveal(s: DecisionState) { if (!s.blind_pick_saved_at) throw new Error('INCUMBENT_REVEAL_BEFORE_SELECTION: the blind selection must be saved first'); }
+export function requireVerdictDecision(s: DecisionState) { requireReveal(s); if (!s.revealed_at) throw new Error('INCUMBENT_DECISION_BEFORE_REVEAL: the reveal must be recorded first'); }
+export function pickDiffers(blindPick: string, proceeding: string) { return blindPick.trim() !== proceeding.trim(); }
+
+// ── Retention ──────────────────────────────────────────────────────────────
+export const RETENTION = {
+  deleted_at_lock: ['uploaded document', 'extracted text', 'extraction candidates and page references', 'claims derived from the document', 'caches', 'embeddings', 'temp files'],
+  kept: ['confirmed statement', 'structured representation', 'citation (title, owner, date, file hash)', 'level', 'scope', 'enactment declaration', 'who confirmed it and when'],
+  kept_as_bg_evidence: ['public in-market research claims', 'scores', 'decisions', 'search logs', 'source references'],
+} as const;
+export const KEPT_FIELDS = ['statement', 'structured', 'citation', 'level', 'scope', 'enactment', 'confirmed_by', 'confirmed_at'] as const;
+/** Anything longer than this many consecutive words shared with the document, outside the confirmed statement, is a leak. */
+export const LEAK_WORD_RUN = 8;
+export function documentLeaks(output: unknown, documentText: string, confirmedStatement: string): string[] {
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const hay = ` ${words(JSON.stringify(output).split(confirmedStatement).join(' ')).join(' ')} `;
+  const stmt = ` ${words(confirmedStatement).join(' ')} `;
+  const doc = words(documentText); const hits: string[] = [];
+  for (let i = 0; i + LEAK_WORD_RUN <= doc.length; i++) { const run = ` ${doc.slice(i, i + LEAK_WORD_RUN).join(' ')} `; if (!stmt.includes(run) && hay.includes(run)) hits.push(run.trim()); }
+  return [...new Set(hits)];
+}

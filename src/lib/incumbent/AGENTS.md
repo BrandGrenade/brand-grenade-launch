@@ -1,0 +1,3 @@
+- The Incumbent is scored only through the existing current-position records (Stage 10/11/13); rules.ts reads them and never rescored or adds a second rubric; why: one scoring system, existing candidates unchanged.
+- rules.ts and report.ts are pure and never receive the uploaded document, only the confirmed statement and citation; why: document content must not reach outputs or reports.
+- Every execution and margin threshold is a named constant in rules.ts; why: thresholds change without touching logic.

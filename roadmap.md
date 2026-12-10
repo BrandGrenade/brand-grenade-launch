@@ -1,5 +1,17 @@
 # Roadmap — Partner Hub structured evidence (27 Oct 2026)
 
+## Existing strategy as a contender + continue to creative (brief v5) — 10 Dec 2026
+- [x] Read-only verification of section 0; discrepancies recorded below.
+- [x] Pure rules with tests (src/lib/incumbent): level/scope, execution rating, verdict precedence, material margin, overall position, demand link, handover, blind cards, decision order, leak check.
+- [x] Deterministic incumbent.* outputs and Strategy Verdict Report builder; Stage 15 adapter definitions (model call not wired).
+- [ ] Apply scripts/pending/incumbent-records.sql through the migration tool, then write and run a rollback-only database test. Waits on: hosted database is paused (user asked whether to resume).
+- [ ] Upload + word-for-word extraction (Intelligence Lab) and confirmation at Briefing Room Step 6; bind to the run; new Validate runs require it.
+- [ ] Research entry (search log + items) and execution rating call through the adapter.
+- [ ] Stage 12: Incumbent card among shuffled cards, same expandable display on all; enable Checkpoint C on Validate runs that have an Incumbent; reveal + verdict decision screen; handover to Stage 13.
+- [ ] Access point: register incumbent.* and stage16.strategy_verdict; contract 1.1; Executive Summary verdict page as an added field.
+- [ ] Report through the Hub document path; Continue to creative (new version, guardrails block in prepareCall, added Stage 15 check, Turnaround warning).
+- Discrepancies: no Strategist role (Admin only); no stored run_version (derived from history); Step 6 stores no approver/time; Stage 15 definitions are embedded in one prompt and six of nine cannot apply to public items; Stage 12 cards are not shuffled today; Validate has no Checkpoint C; synthesiser_claims has no URL column and links only to synthesiser runs; no Hub freshness rule exists; session Hub document references carry no version; Validate's "floor breached, no fatal crack → Refresh" differs from the brief's "fails a hard floor → Replace" (Incumbent follows the brief, Validate unchanged); material margin is 9/90 while Validate's existing Refresh code triggers at 10/90; "fails Stage 13" has no pre-decision threshold, so it applies only when the Incumbent itself has a saved Stage 13 verdict.
+
 ## Four deferred selection fixes — 27 Nov 2026
 - [x] Version the Headroom/Turnaround summary after a changed Stage 12 selection and Stage 13 completion; mark the prior summary out of date meanwhile.
 - [x] Refresh opens the run's current stage; Retry appears only when it can succeed.
