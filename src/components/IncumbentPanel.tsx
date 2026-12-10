@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { continueIncumbentToCreative, extractIncumbentDocument, getIncumbentState, queueIncumbentAssessmentFn, rateIncumbentExecution } from "@/lib/incumbent.functions";
 import { extractFileText, ACCEPT_ATTR } from "@/lib/intelligence/file-extract";
-import { parsePackItems, parsePackSearchRecord, withChannels, ITEM_LABELS, PACK_ITEM_COLUMNS, type PackRow } from "@/lib/incumbent/pack-import";
+import { parsePackItems, parsePackSearchRecord, withChannels, gapsToSearchLog, ITEM_LABELS, PACK_ITEM_COLUMNS, type PackRow, type PackGap } from "@/lib/incumbent/pack-import";
 import { ELEMENT_LABEL, EXTRACTION_ELEMENTS, isWordForWord, referenceFor, type Extraction, type ExtractionElement } from "@/lib/incumbent/extraction";
 import { ENACTMENT_VALUES, INCUMBENT_LEVELS, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, VERDICTS, governingVerdict, handover, type Verdict } from "@/lib/incumbent/rules";
 import type { IncumbentState } from "@/lib/incumbent/assemble";
@@ -165,22 +165,23 @@ function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate, onDecided 
   const r = state.record;
   const recordId = async () => { const { data, error } = await supabase.from("incumbent_records").select("id").eq("session_id", sessionId).single(); if (error) throw error; return data.id; };
   const [packText, setPackText] = useState(""), [section, setSection] = useState(""), [packRows, setPackRows] = useState<PackRow[] | null>(null), [channels, setChannels] = useState<Record<string, string>>({});
-  const [packSearch, setPackSearch] = useState(""), [packErrors, setPackErrors] = useState<string[]>([]);
+  const [packSearch, setPackSearch] = useState(""), [packErrors, setPackErrors] = useState<string[]>([]), [packGaps, setPackGaps] = useState<PackGap[]>([]);
   const blankItem = { ref: "", market: state.markets[0] ?? "", channel: "website", published_on: "", url: "", retrieved_on: today(), element: "", stance: "supports", claim: "", label: "not_checked" };
   const [item, setItem] = useState(blankItem);
   const blankSearch = { market: state.markets[0] ?? "", channel: "website", searched_on: today(), query: "", items_found: "0", completed: "yes" };
   const [search, setSearch] = useState(blankSearch);
   const [reading, setReading] = useState<Record<string, { element: string; stance: string }>>({});
-  const readPack = () => { const res = parsePackItems(packText, section.trim() ? { section: section.trim() } : {}); if (res.ok) { setPackRows(res.rows); setPackErrors([]); } else { setPackRows(null); setPackErrors(res.errors); } };
+  const readPack = () => { const res = parsePackItems(packText, section.trim() ? { section: section.trim() } : {}); if (res.ok) { setPackRows(res.rows); setPackGaps(res.gaps); setPackErrors([]); } else { setPackRows(null); setPackGaps([]); setPackErrors(res.errors); } };
   const importPack = () => act("import", async () => {
-    const items = packRows ? withChannels(packRows, channels) : null, log = packSearch.trim() ? parsePackSearchRecord(packSearch) : null;
-    const errors = [...(items && !items.ok ? items.errors : []), ...(log && !log.ok ? log.errors : [])];
+    const items = packRows ? withChannels(packRows, channels) : null, log = packSearch.trim() ? parsePackSearchRecord(packSearch) : null, gaps = packRows ? gapsToSearchLog(packGaps, channels) : null;
+    const errors = [...(items && !items.ok ? items.errors : []), ...(gaps && !gaps.ok ? gaps.errors : []), ...(log && !log.ok ? log.errors : [])];
     setPackErrors(errors);
     if (errors.length) throw new Error("Nothing was imported. Fix the rows listed and import again.");
     const id = await recordId();
-    if (items?.ok) { const { error } = await supabase.from("incumbent_market_items").insert(items.rows.map((x) => ({ ...x, record_id: id }))); if (error) throw error; }
-    if (log?.ok) { const { error } = await supabase.from("incumbent_search_log").insert(log.rows.map((x) => ({ ...x, record_id: id }))); if (error) throw error; }
-    setPackText(""); setPackRows(null); setChannels({}); setPackSearch(""); toast.success("Research pack imported.");
+    if (items?.ok && items.rows.length) { const { error } = await supabase.from("incumbent_market_items").insert(items.rows.map((x) => ({ ...x, record_id: id }))); if (error) throw error; }
+    const logRows = [...(log?.ok ? log.rows : []), ...(gaps?.ok ? gaps.rows : [])];
+    if (logRows.length) { const { error } = await supabase.from("incumbent_search_log").insert(logRows.map((x) => ({ ...x, record_id: id }))); if (error) throw error; }
+    setPackText(""); setPackRows(null); setPackGaps([]); setChannels({}); setPackSearch(""); toast.success("Research pack imported.");
   });
   const addItem = () => act("item", async () => { const { error } = await supabase.from("incumbent_market_items").insert({ ...item, record_id: await recordId() }); if (error) throw error; setItem(blankItem); });
   const addSearch = () => act("search", async () => { const { error } = await supabase.from("incumbent_search_log").insert({ market: search.market, channel: search.channel, searched_on: search.searched_on, query: search.query, items_found: Number(search.items_found), completed: search.completed === "yes", period_months: SEARCH_PERIOD_MONTHS, record_id: await recordId() }); if (error) throw error; setSearch(blankSearch); });
@@ -208,7 +209,7 @@ function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate, onDecided 
         <p className="font-semibold">Public in-market evidence</p>
         {state.executions.map((e) => (
           <div key={e.market} className="rounded-md border border-border p-3">
-            <p><strong>{e.market}</strong>: {e.spread.items} items across {e.spread.channels} channels. Search {e.search_complete ? "complete" : "not complete"} ({e.search_log_summary.filter((s) => s.completed).length} of {REQUIRED_CHANNELS.length} channels).{run.selection_confirmed && state.reveal ? ` Rating: ${e.rating}. ${e.basis}` : ""}</p>
+            <p><strong>{e.market}</strong>: {e.spread.items} items across {e.spread.channels} channels{e.outside_window ? ` (${e.outside_window} older, outside the 24-month period, kept but not counted)` : ""}. Search {e.search_complete ? "complete" : "not complete"} ({e.search_log_summary.filter((s) => s.completed).length} of {REQUIRED_CHANNELS.length} channels).{run.selection_confirmed && state.reveal ? ` Rating: ${e.rating}. ${e.basis}` : ""}</p>
             <Button variant="outline" size="sm" className="mt-2" disabled={busy !== null} onClick={() => void act(`rate:${e.market}`, () => rate(e.market))}>{busy === `rate:${e.market}` ? "Assessing…" : "Assess consistency of these items"}</Button>
           </div>
         ))}
@@ -244,6 +245,12 @@ function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate, onDecided 
               {packRows.map((x) => (
                 <li key={x.ref} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
                   <span className="min-w-0 flex-1"><strong>{x.ref}</strong> · {x.market} · {x.published_text} · {x.claim}</span>
+                  <select className={field} aria-label={`Channel for ${x.ref}`} value={channels[x.ref] ?? ""} onChange={(e) => setChannels((p) => ({ ...p, [x.ref]: e.target.value }))}><option value="">Channel…</option>{REQUIRED_CHANNELS.map((c) => <option key={c}>{c}</option>)}</select>
+                </li>
+              ))}
+              {packGaps.map((x) => (
+                <li key={x.ref} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-border p-2">
+                  <span className="min-w-0 flex-1"><strong>{x.ref}</strong> · {x.market} · Gap, not an item: goes to the search record · {x.claim}</span>
                   <select className={field} aria-label={`Channel for ${x.ref}`} value={channels[x.ref] ?? ""} onChange={(e) => setChannels((p) => ({ ...p, [x.ref]: e.target.value }))}><option value="">Channel…</option>{REQUIRED_CHANNELS.map((c) => <option key={c}>{c}</option>)}</select>
                 </li>
               ))}

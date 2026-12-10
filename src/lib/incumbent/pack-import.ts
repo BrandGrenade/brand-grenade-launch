@@ -5,7 +5,7 @@
 // the channel is set per row at import, and the reading is set by BG afterwards (adapter or reviewer).
 // Nothing is guessed: a row with a missing or unreadable field is refused by name, and the whole import
 // is refused when any row fails, so a pack is never half-imported.
-import { REQUIRED_CHANNELS, type Channel } from './rules';
+import { REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, type Channel } from './rules';
 
 export const PACK_ITEM_COLUMNS = ['ID', 'Heading', 'Claim', 'Label', 'Evidence type', 'Source', 'Published', 'Period covered', 'Retrieved', 'Market', 'Limitations', 'Feeds'] as const;
 export const PACK_SEARCH_COLUMNS = ['market', 'channel', 'searched_date', 'query', 'items_found', 'completed', 'period_months'] as const;
@@ -14,6 +14,9 @@ export type PackRow = { ref: string; heading: string | null; claim: string; labe
 /** A pack row once its channel has been set at import. It carries no reading against the strategy. */
 export type PackItem = PackRow & { channel: Channel; element: ''; stance: 'not_assessed'; origin: 'pack' };
 export type PackSearch = { market: string; channel: string; searched_on: string; query: string; items_found: number; completed: boolean; period_months: number; origin: 'pack' };
+/** A pack row labelled "not checked": it records a gap in the search, so it goes to the search log and is never an item. */
+export type PackGap = { ref: string; claim: string; market: string; retrieved_on: string; limitations: string | null };
+export type PackItemsResult = { ok: true; rows: PackRow[]; gaps: PackGap[] } | { ok: false; errors: string[] };
 export type ImportResult<T> = { ok: true; rows: T[] } | { ok: false; errors: string[] };
 
 const ALIASES: Record<string, string> = {
@@ -97,14 +100,21 @@ const channelOf = (v: string) => { const c = v.trim().toLowerCase(); const hit =
 const opt = (v: string | undefined) => (v?.trim() ? v.trim() : null);
 
 /** Reads the pack rows. No channel and no reading against the strategy comes from the pack. */
-export function parsePackItems(text: string, options: { section?: string } = {}): ImportResult<PackRow> {
+export function parsePackItems(text: string, options: { section?: string } = {}): PackItemsResult {
   const recs = records(text, options.section);
   if (typeof recs === 'string') return { ok: false, errors: [recs] };
-  const errors: string[] = [], rows: PackRow[] = [], seen = new Set<string>();
+  const errors: string[] = [], rows: PackRow[] = [], gaps: PackGap[] = [], seen = new Set<string>();
   recs.forEach((r, i) => {
     const n = `Row ${i + 1}${r['id'] ? ` (${r['id']})` : ''}`, bad = (m: string) => errors.push(`${n}: ${m}`), before = errors.length;
     const ref = (r['id'] ?? '').trim(); if (!ref) bad('ID is missing'); else if (seen.has(ref)) bad('ID is repeated'); seen.add(ref);
     const claim = (r['claim'] ?? '').trim(); if (!claim) bad('Claim is missing');
+    if ((r['label'] ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_') === 'not_checked') {
+      // A gap has nothing published to point at: only what was not checked, where and when.
+      const when = packDate(r['retrieved'] ?? ''); if (!when) bad('Retrieved is missing or not a readable date');
+      const where = (r['market'] ?? '').trim(); if (!where) bad('Market is missing');
+      if (errors.length === before) gaps.push({ ref, claim, market: where, retrieved_on: when!, limitations: opt(r['limitations']) });
+      return;
+    }
     const label = (r['label'] ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_') as PackRow['label']; if (!ITEM_LABELS.includes(label)) bad(`Label must be one of ${ITEM_LABELS.join(', ')}`);
     const evidence_type = (r['evidence_type'] ?? '').trim(); if (!evidence_type) bad('Evidence type is missing');
     const source = (r['source'] ?? '').trim(); const url = /https?:\/\/[^\s)>\]|]+/i.exec(source)?.[0]?.replace(/[.,;]+$/, '') ?? '';
@@ -114,7 +124,13 @@ export function parsePackItems(text: string, options: { section?: string } = {})
     const market = (r['market'] ?? '').trim(); if (!market) bad('Market is missing');
     if (errors.length === before) rows.push({ ref, heading: opt(r['heading']), claim, label, evidence_type, source, url, published_on: published_on!, published_text, period_covered: opt(r['period_covered']), retrieved_on: retrieved_on!, market, limitations: opt(r['limitations']), feeds: opt(r['feeds']) });
   });
-  return errors.length ? { ok: false, errors } : rows.length ? { ok: true, rows } : { ok: false, errors: ['The pack has no rows.'] };
+  return errors.length ? { ok: false, errors } : rows.length || gaps.length ? { ok: true, rows, gaps } : { ok: false, errors: ['The pack has no rows.'] };
+}
+/** Turns the pack's gap rows into search-log entries: nothing found, search not completed. The channel is set per row at import. */
+export function gapsToSearchLog(gaps: PackGap[], channels: Record<string, string>): ImportResult<PackSearch> {
+  const errors: string[] = [], out: PackSearch[] = [];
+  for (const g of gaps) { const c = channelOf(channels[g.ref] ?? ''); if (!c) errors.push(`${g.ref}: choose a channel (${REQUIRED_CHANNELS.join(', ')})`); else out.push({ market: g.market, channel: c, searched_on: g.retrieved_on, query: `Gap recorded in the pack (${g.ref}): ${g.claim}${g.limitations ? ` Limitations: ${g.limitations}` : ''}`, items_found: 0, completed: false, period_months: SEARCH_PERIOD_MONTHS, origin: 'pack' }); }
+  return errors.length ? { ok: false, errors } : { ok: true, rows: out };
 }
 /** Sets the channel chosen for each row at import. Every row needs one; the import is refused otherwise. */
 export function withChannels(rows: PackRow[], channels: Record<string, string>): ImportResult<PackItem> {

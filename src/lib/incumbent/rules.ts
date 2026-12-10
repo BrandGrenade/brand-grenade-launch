@@ -56,6 +56,13 @@ const sameMarket = (a: string, b: string) => a.trim().toLowerCase() === b.trim()
 export function searchComplete(market: string, log: SearchLogEntry[]): boolean {
   return REQUIRED_CHANNELS.every((ch) => log.some((e) => sameMarket(e.market, market) && e.channel === ch && e.completed && e.period_months >= SEARCH_PERIOD_MONTHS));
 }
+/** An item counts towards the rating only when it was published within the search period before it was retrieved. Older items are kept on file, never counted. */
+export function inSearchWindow(i: { published_on: string; retrieved_on: string }): boolean {
+  const r = new Date(i.retrieved_on), p = new Date(i.published_on);
+  if (!Number.isFinite(r.getTime()) || !Number.isFinite(p.getTime())) return false;
+  const start = new Date(r); start.setUTCMonth(start.getUTCMonth() - SEARCH_PERIOD_MONTHS);
+  return p.getTime() >= start.getTime() && p.getTime() <= r.getTime();
+}
 export function itemSpread(items: MarketItem[]) {
   const times = items.map((i) => new Date(i.published_on).getTime()).filter(Number.isFinite);
   const months = times.length ? (Math.max(...times) - Math.min(...times)) / (1000 * 60 * 60 * 24 * 30.4375) : 0;
@@ -64,7 +71,8 @@ export function itemSpread(items: MarketItem[]) {
 const COMPATIBLE: Record<Enactment, ExecutionRating[] | null> = { 'Fully used': ['Strong'], 'Partly used': ['Inconsistent', 'Weak'], 'Not used': ['Not visible in market'], Unknown: null };
 
 export function executionRating(a: { market: string; log: SearchLogEntry[]; items: MarketItem[]; checks: CheckFinding[] | null; declared: Enactment }) {
-  const items = a.items.filter((i) => sameMarket(i.market, a.market));
+  const onFile = a.items.filter((i) => sameMarket(i.market, a.market));
+  const items = onFile.filter(inSearchWindow), outside = onFile.length - items.length;
   const log = a.log.filter((e) => sameMarket(e.market, a.market));
   const complete = searchComplete(a.market, log);
   const spread = itemSpread(items);
@@ -76,7 +84,8 @@ export function executionRating(a: { market: string; log: SearchLogEntry[]; item
     // Never "Not visible in market" on an incomplete search.
     rating = complete ? 'Not visible in market' : 'Insufficient evidence';
     basis = complete ? 'Search completed across every required channel and the full period; no items found.' : 'No items found, but the search was not completed across every required channel and the full period.';
-  } else if (!meetsSpread) { rating = 'Insufficient evidence'; basis = `Items found are below the minimum spread (${MIN_ITEMS_PER_MARKET} items, ${MIN_CHANNELS_PER_MARKET} channels, ${MIN_SPREAD_MONTHS} months).`; }
+    if (outside) basis += ` ${outside} older item${outside === 1 ? ' is' : 's are'} on file from before the ${SEARCH_PERIOD_MONTHS}-month period and not counted.`;
+  } else if (!meetsSpread) { rating = 'Insufficient evidence'; basis = `Items found are below the minimum spread (${MIN_ITEMS_PER_MARKET} items, ${MIN_CHANNELS_PER_MARKET} channels, ${MIN_SPREAD_MONTHS} months).${outside ? ` ${outside} older item${outside === 1 ? ' is' : 's are'} on file from before the ${SEARCH_PERIOD_MONTHS}-month period and not counted.` : ''}`; }
   else if (!complete) { rating = 'Insufficient evidence'; basis = 'The search was not completed across every required channel and the full period.'; }
   else if (items.some((i) => i.stance === 'not_assessed')) { rating = 'Insufficient evidence'; basis = 'Some items have not yet been read against the confirmed strategy.'; }
   else if (!assessed.length) { rating = 'Insufficient evidence'; basis = 'The consistency checks have not been applied to the items.'; }
@@ -89,7 +98,7 @@ export function executionRating(a: { market: string; log: SearchLogEntry[]; item
   const ok = COMPATIBLE[a.declared];
   const disagrees = !!ok && rating !== 'Insufficient evidence' && !ok.includes(rating);
   return {
-    market: a.market, rating, basis, search_complete: complete, spread, declared_enactment: a.declared, declared_disagrees_with_evidence: disagrees,
+    market: a.market, rating, basis, search_complete: complete, spread, outside_window: outside, counted_item_ids: items.map((i) => i.id), declared_enactment: a.declared, declared_disagrees_with_evidence: disagrees,
     drift_findings: failed.map((c) => ({ check: c.check, finding: c.finding, item_ids: c.item_ids })),
     not_assessable_checks: (a.checks ?? []).filter((c) => c.result === 'not_assessable').map((c) => c.check),
     search_log_summary: REQUIRED_CHANNELS.map((ch) => { const e = log.filter((x) => x.channel === ch); return { channel: ch, searched: e.length > 0, completed: e.some((x) => x.completed), last_searched_on: e.map((x) => x.searched_on).sort().at(-1) ?? null, items_found: e.reduce((n, x) => n + x.items_found, 0) }; }),
