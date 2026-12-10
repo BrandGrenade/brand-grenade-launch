@@ -14,7 +14,7 @@ type Row = Record<string, unknown>;
 
 /** Saved records for a run's existing strategy, or null when the run has none. Never selects the document. */
 export async function loadIncumbentSource(sb: Sb, sessionId: string): Promise<IncumbentSource | null> {
-  const { data: record, error } = await sb.from('incumbent_records').select('id,statement,structured,level,scope,citation,enactment,confirmed_by,confirmed_at,corrected_from_source,document_deleted_at').eq('session_id', sessionId).maybeSingle();
+  const { data: record, error } = await sb.from('incumbent_records').select('id,statement,structured,level,scope,citation,enactment,source_references,confirmed_by,confirmed_at,corrected_from_source,document_deleted_at').eq('session_id', sessionId).maybeSingle();
   if (error) throw new Error(`INCUMBENT_RECORD_READ_FAILED: ${error.message}`);
   if (!record) return null;
   const [items, log, ratings, decisions, stances, modeRows] = await Promise.all([
@@ -29,7 +29,9 @@ export async function loadIncumbentSource(sb: Sb, sessionId: string): Promise<In
   const ids = new Set<string>([String(record.confirmed_by)]);
   for (const d of decisions.data ?? []) { const p = d.payload as Row; for (const k of ['selected_by', 'revealed_by', 'decided_by', 'continued_by']) if (typeof p?.[k] === 'string') ids.add(p[k] as string); }
   const names: Record<string, string> = {};
-  await Promise.all([...ids].map(async (uid) => { try { const { data } = await sb.rpc('hub_actor', { _uid: uid }); if (typeof data === 'string' && data) names[uid] = data; } catch { /* name stays unrecorded */ } }));
+  // The caller has already passed the run's own access rules above; the names of the people who acted on it are then read server-side.
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  await Promise.all([...ids].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map(async (uid) => { try { const { data } = await supabaseAdmin.rpc('hub_actor', { _uid: uid }); if (typeof data === 'string' && data) names[uid] = data; } catch { /* name stays unrecorded */ } }));
   return { record: record as Row, items: (items.data ?? []) as Row[], log: (log.data ?? []) as Row[], ratings: (ratings.data ?? []) as Row[], decisions: (decisions.data ?? []) as Row[], names, stances: (stances.data ?? []) as Row[], modeRows: (modeRows.data ?? []) as Row[] };
 }
 

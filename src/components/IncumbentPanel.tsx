@@ -24,7 +24,8 @@ const field = "h-9 rounded-md border border-border bg-transparent px-2 text-body
 const today = () => new Date().toISOString().slice(0, 10);
 const message = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Something went wrong.");
 
-export function IncumbentPanel({ sessionId, onCard, onContinued }: { sessionId: string; onCard?: (card: IncumbentState["card"] | null, pending: boolean) => void; onContinued?: () => void }) {
+export type IncumbentGate = { present: boolean; decided: boolean };
+export function IncumbentPanel({ sessionId, onCard, onContinued, onGate, onDecided, refreshKey }: { sessionId: string; onCard?: (card: IncumbentState["card"] | null, pending: boolean) => void; onContinued?: () => void; onGate?: (gate: IncumbentGate) => void; onDecided?: () => void; refreshKey?: string }) {
   const load = useServerFn(getIncumbentState), rate = useServerFn(rateIncumbentExecution);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,10 +38,13 @@ export function IncumbentPanel({ sessionId, onCard, onContinued }: { sessionId: 
       const ready = d.state?.assessment?.status === "complete";
       onCard?.(d.state && ready ? d.state.card : null, !!d.state && !ready);
       if (d.state?.creative_continuation) onContinued?.();
+      // Stage 13 waits for a recorded verdict decision that names the proposition going forward.
+      const going = (d.state?.decision as { proceeding?: { blocked?: boolean } } | null)?.proceeding;
+      onGate?.({ present: !!d.state, decided: !!going && !going.blocked });
     } catch (e) { setError(message(e)); onCard?.(null, false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, refreshKey]);
   // While the assessment is running, look again every 20 seconds.
   const assessing = !!data?.state && ["queued", "running"].includes(data.state.assessment?.status ?? "");
   useEffect(() => { if (!assessing) return; const t = setInterval(() => void refresh(), 20000); return () => clearInterval(t); }, [assessing, refresh]);
@@ -57,7 +61,7 @@ export function IncumbentPanel({ sessionId, onCard, onContinued }: { sessionId: 
         <span className="text-body-sm text-text-secondary">{open ? "Hide" : "Show"}</span>
       </button>
       {open && (state
-        ? <Confirmed sessionId={sessionId} run={run} state={state} isAdmin={is_admin} busy={busy} act={act} rate={(market) => rate({ data: { sessionId, market } }).then(() => undefined)} />
+        ? <Confirmed sessionId={sessionId} run={run} state={state} isAdmin={is_admin} busy={busy} act={act} onDecided={onDecided} rate={(market) => rate({ data: { sessionId, market } }).then(() => undefined)} />
         : <Confirm sessionId={sessionId} run={run} busy={busy} act={act} />)}
     </div>
   );
@@ -156,7 +160,7 @@ function Confirm({ sessionId, run, busy, act }: { sessionId: string; run: Run; b
   );
 }
 
-function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate }: { sessionId: string; run: Run; state: NonNullable<Loaded["state"]>; isAdmin: boolean; busy: string | null; act: Act; rate: (market: string) => Promise<void> }) {
+function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate, onDecided }: { onDecided?: (() => void) | undefined; sessionId: string; run: Run; state: NonNullable<Loaded["state"]>; isAdmin: boolean; busy: string | null; act: Act; rate: (market: string) => Promise<void> }) {
   const queue = useServerFn(queueIncumbentAssessmentFn);
   const r = state.record;
   const recordId = async () => { const { data, error } = await supabase.from("incumbent_records").select("id").eq("session_id", sessionId).single(); if (error) throw error; return data.id; };
@@ -280,12 +284,12 @@ function Confirmed({ sessionId, run, state, isAdmin, busy, act, rate }: { sessio
         </details>
       </section>
 
-      <Decision sessionId={sessionId} run={run} state={state} isAdmin={isAdmin} busy={busy} act={act} />
+      <Decision sessionId={sessionId} run={run} state={state} isAdmin={isAdmin} busy={busy} act={act} onDecided={onDecided} />
     </div>
   );
 }
 
-function Decision({ sessionId, run, state, isAdmin, busy, act }: { sessionId: string; run: Run; state: NonNullable<Loaded["state"]>; isAdmin: boolean; busy: string | null; act: Act }) {
+function Decision({ sessionId, run, state, isAdmin, busy, act, onDecided }: { onDecided?: (() => void) | undefined; sessionId: string; run: Run; state: NonNullable<Loaded["state"]>; isAdmin: boolean; busy: string | null; act: Act }) {
   const continueFn = useServerFn(continueIncumbentToCreative);
   const [decided, setDecided] = useState<Record<string, { verdict: string; reason: string }>>({});
   const [position, setPosition] = useState(""), [positionReason, setPositionReason] = useState("");
@@ -341,6 +345,7 @@ function Decision({ sessionId, run, state, isAdmin, busy, act }: { sessionId: st
     } });
     if (error) throw error;
     toast.success(proceeding.blocked ? "Verdict decision recorded. No proposition goes forward yet." : "Verdict decision recorded. Stage 13 will run on the proposition it set.");
+    onDecided?.();
   });
   return (
     <section className="space-y-3">

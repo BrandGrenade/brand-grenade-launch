@@ -733,6 +733,8 @@ function PipelineView() {
   // The client's existing strategy, when one is under test, shown on equal footing among the Stage 12 cards.
   const [incumbentCard, setIncumbentCard] = useState<{ smpLine: string; scores: SMPCard["scores"]; stage11Verdict?: string } | null>(null);
   const [incumbentLoaded, setIncumbentLoaded] = useState(false);
+  const [incumbentGate, setIncumbentGate] = useState<{ present: boolean; decided: boolean }>({ present: false, decided: false });
+  const VERDICT_FIRST = "Selection saved. Before Stage 13, open “Existing strategy under test” above, reveal which option it was and record the verdict decision. That decision sets the proposition Stage 13 runs on.";
   const incumbentCards = useMemo<SMPCard[] | undefined>(() => incumbentCard ? [{ cardNumber: 0, smpLine: incumbentCard.smpLine, whatItOwns: "", truth: "", whatItChallenges: "", whatItMakesPossible: "", whatItRequires: "", scores: incumbentCard.scores, fieldName: "", iconicTierStatus: "", pressureTestNote: "", source: "CORE", stage11Verdict: incumbentCard.stage11Verdict }] : undefined, [incumbentCard]);
   const [selectionHistory, setSelectionHistory] = useState<SelectionVersion[]>([]);
   const saveBrandIntelligenceFn = useServerFn(saveBrandIntelligence);
@@ -2917,6 +2919,7 @@ function PipelineView() {
 
   const handleContinueStage = async () => {
     const stageId = selected.id;
+    if (nextStage?.id === "13" && incumbentGate.present && !incumbentGate.decided && statuses["13"] !== "complete") { toast.message(VERDICT_FIRST, { duration: 15000 }); return; }
     // Browsing saved stages must not invoke regeneration or checkpoint writes.
     if (nextStage && (statuses[nextStage.id] === "complete" || statuses[nextStage.id] === "checkpoint")) {
       setSelectedId(nextStage.id);
@@ -3251,7 +3254,7 @@ function PipelineView() {
             ) : null}
             {sessionId && positionTableStages(session?.exploration_brief ? String(session.exploration_brief['mode']) : null).includes(selectedId) ? <CurrentPositionTable sessionId={sessionId} refreshKey={`${statuses["10"]}-${statuses["13"]}`} /> : null}</>}
             retryLockedNote={retryBlockNote}
-            validateNotice={<>{sessionId && (session?.validate_brief || session?.exploration_brief) ? <IncumbentPanel sessionId={sessionId} onCard={(card, pending) => { setIncumbentCard(card); setIncumbentLoaded(!pending); }} onContinued={() => setCreativeContinued(true)} /> : null}{session?.validate_brief && sessionId ? (
+            validateNotice={<>{sessionId && (session?.validate_brief || session?.exploration_brief) ? <IncumbentPanel sessionId={sessionId} onCard={(card, pending) => { setIncumbentCard(card); setIncumbentLoaded(!pending); }} onContinued={() => setCreativeContinued(true)} onGate={setIncumbentGate} onDecided={() => window.location.reload()} refreshKey={`${session?.checkpoint_c_confirmed ? 1 : 0}|${session?.selected_smp ?? ""}|${session?.stage_13_output ? 1 : 0}|${session?.locked_at ?? ""}`} /> : null}{session?.validate_brief && sessionId ? (
               <div className="border-b px-6 py-3 sm:px-12" style={{ borderColor: "var(--color-border)", backgroundColor: "var(--color-surface-2)" }}>
                 <p className="text-body-sm font-semibold">Validate run — verdict on the current strategy only</p>
                 {VALIDATE_COMPARATOR_STAGES.includes(selectedId) && <p className="text-body-sm" style={{ color: "var(--color-text-secondary)" }}>
@@ -3638,6 +3641,8 @@ function PipelineView() {
                       setStage12Output(saved.output);
                       setSession((prev) => prev ? { ...prev, selected_smp: selectedSMP?.smpLine ?? prev.selected_smp, selection_rationale: saved.rationale, stage_12_output: saved.output, checkpoint_c_confirmed: true } : prev);
                       setRationaleForId(null);
+                      // A run testing an existing strategy: Stage 13 waits for the verdict decision.
+                      if (incumbentGate.present && !incumbentGate.decided) { setStatuses((prev) => ({ ...prev, "12": "complete" })); toast.message(VERDICT_FIRST, { duration: 15000 }); return; }
                       // The button reads "Confirm selection — Continue →": once the
                       // answers are saved, move straight on to Brand Fit Validation.
                       setStatuses((prev) => ({
