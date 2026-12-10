@@ -11,6 +11,8 @@ export const ValidateBriefSchema = z.object({
 });
 export const DERIVATION_LABELS = ['Client-supplied','Owner-stated (public)','BG-derived'] as const;
 export type DerivationLabel = typeof DERIVATION_LABELS[number];
+/** The one material-margin threshold on the Stage 10 /90 scale, shared with the existing-strategy contender. */
+export const COMPOSITE_GAP_POINTS = 10;
 export const CONFIRM_WITH_CLIENT_NOTE = 'Confirm with client before relying on this verdict';
 export const OWNER_STATED_GAP = 'proposition not confirmed by client — could reverse the verdict';
 /** OWNER-STATED (PUBLIC) needs a cited source, date and quote; otherwise it is treated as BG-DERIVED. */
@@ -54,11 +56,11 @@ export function validateVerdict(input: ValidateInputs): { verdict: VerdictCode; 
     return {verdict:'REFRESH',reasons};
   }
   const gap = input.bestAlternativeComposite === null ? null : input.bestAlternativeComposite - s10.data.composite;
-  if (floorsPass && gap !== null && gap >= 10) reasons.push({code:'COMPOSITE_GAP_AT_LEAST_10_OF_90', evidence:{baseline:s10.data.composite,best:input.bestAlternativeComposite,gap}});
+  if (floorsPass && gap !== null && gap >= COMPOSITE_GAP_POINTS) reasons.push({code:'COMPOSITE_GAP_AT_LEAST_10_OF_90', evidence:{baseline:s10.data.composite,best:input.bestAlternativeComposite,gap}});
   if (floorsPass && ['VALIDATED WITH STRATEGIC NOTE','VALIDATED — EXPOSED'].includes(s11.data.verdict)) reasons.push({code:'STAGE11_STRATEGIC_NOTE_OR_EXPOSED', evidence:{verdict:s11.data.verdict,note:s11.data.strategic_note,exposure:s11.data.exposure_note}});
   if (floorsPass) for (const k of CRED) if(s13.data.credibility[k].score <= 5) reasons.push({code:'CREDIBILITY_AT_OR_BELOW_5',evidence:{dimension:k,...s13.data.credibility[k]}});
   if(reasons.length) return {verdict:'REFRESH',reasons};
-  if(floorsPass && s11.data.verdict === 'VALIDATED' && gap !== null && gap < 10) return {verdict:'KEEP',reasons:[{code:'FLOORS_AND_PRESSURE_TESTS_PASS',evidence:{stage10:s10.data.code_verdict,stage11:s11.data.verdict,gap,credibility:s13.data.credibility}}]};
+  if(floorsPass && s11.data.verdict === 'VALIDATED' && gap !== null && gap < COMPOSITE_GAP_POINTS) return {verdict:'KEEP',reasons:[{code:'FLOORS_AND_PRESSURE_TESTS_PASS',evidence:{stage10:s10.data.code_verdict,stage11:s11.data.verdict,gap,credibility:s13.data.credibility}}]};
   // Preserve the full input in named errors; never guess an uncovered verdict.
   throw new Error(`VALIDATE_VERDICT_RULE_UNRESOLVED: ${JSON.stringify({floorsPass,stage11:s11.data.verdict,gap,evidence:input})}`);
 }

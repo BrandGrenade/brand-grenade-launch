@@ -8,16 +8,21 @@ import { STAGE_15_SYSTEM_PROMPT } from '../stage15-prompt';
 import type { CheckFinding, MarketItem } from './rules';
 
 export const PUBLIC_ITEM_CHECKS = [
-  { n: 1, definition: 'DERIVATION CHAIN INTEGRITY — every output derivable from upstream stages', assessable: true, mapping: 'output = each public item; upstream = the confirmed strategy statement' },
-  { n: 2, definition: 'CONSTRAINT INTEGRITY — selected SMP traceable to its constraint set; creative territory honours boundary conditions', assessable: false, mapping: 'needs the BG constraint set, which a client strategy does not have' },
-  { n: 3, definition: 'SMP OVERLAP CHECK — final SMP set diverges; Stage 9 divergence holds through downstream', assessable: false, mapping: 'concerns the BG proposition set only' },
-  { n: 4, definition: 'CATEGORY CONVENTION CONTAMINATION — CMM Forbidden Zones not re-entered downstream', assessable: false, mapping: 'needs BG category forbidden zones for this strategy' },
-  { n: 5, definition: 'BRAND FIT CONSISTENCY — Stage 13 conditions honoured across Stages 14, 14B, 14C', assessable: false, mapping: 'needs approved brand-fit conditions and BG creative stages' },
-  { n: 6, definition: 'STRL DIFFERENTIATION — Stage 14 not drifted toward STRL references', assessable: false, mapping: 'concerns BG creative references only' },
-  { n: 7, definition: 'LANGUAGE COMPLIANCE — no poison words anywhere in the pipeline output', assessable: false, mapping: "the banned list governs BG's own writing, not a client's public work" },
-  { n: 8, definition: 'VOICE CONSISTENCY AUDIT — tone and register across pipeline outputs match the brand voice', assessable: true, mapping: 'pipeline outputs = public items, compared with each other across channels and over time' },
-  { n: 9, definition: 'SPECIFICITY AUDIT — every substantive claim irreplaceably specific to this brand, category, and moment', assessable: true, mapping: 'claims = what each public item says' },
+  { n: 1, plain: 'Derivation', plain_note: 'each public item follows from the strategy', definition: 'DERIVATION CHAIN INTEGRITY — every output derivable from upstream stages', assessable: true, mapping: 'output = each public item; upstream = the confirmed strategy statement' },
+  { n: 2, plain: 'Constraint integrity', plain_note: 'needs our own constraint set, which a client strategy does not have', definition: 'CONSTRAINT INTEGRITY — selected SMP traceable to its constraint set; creative territory honours boundary conditions', assessable: false, mapping: 'needs the BG constraint set, which a client strategy does not have' },
+  { n: 3, plain: 'Overlap between propositions', plain_note: 'concerns only the set of alternatives we generate', definition: 'SMP OVERLAP CHECK — final SMP set diverges; Stage 9 divergence holds through downstream', assessable: false, mapping: 'concerns the BG proposition set only' },
+  { n: 4, plain: 'Category convention contamination', plain_note: 'needs category exclusion zones defined for this strategy', definition: 'CATEGORY CONVENTION CONTAMINATION — CMM Forbidden Zones not re-entered downstream', assessable: false, mapping: 'needs BG category forbidden zones for this strategy' },
+  { n: 5, plain: 'Brand fit consistency', plain_note: 'needs approved brand-fit conditions and our own creative work', definition: 'BRAND FIT CONSISTENCY — Stage 13 conditions honoured across Stages 14, 14B, 14C', assessable: false, mapping: 'needs approved brand-fit conditions and BG creative stages' },
+  { n: 6, plain: 'Differentiation from reference work', plain_note: 'concerns only our own creative references', definition: 'STRL DIFFERENTIATION — Stage 14 not drifted toward STRL references', assessable: false, mapping: 'concerns BG creative references only' },
+  { n: 7, plain: 'Language compliance', plain_note: "our banned-word list governs our own writing, not a client's public work", definition: 'LANGUAGE COMPLIANCE — no poison words anywhere in the pipeline output', assessable: false, mapping: "the banned list governs BG's own writing, not a client's public work" },
+  { n: 8, plain: 'Voice consistency', plain_note: 'tone and register compared across channels and over time', definition: 'VOICE CONSISTENCY AUDIT — tone and register across pipeline outputs match the brand voice', assessable: true, mapping: 'pipeline outputs = public items, compared with each other across channels and over time' },
+  { n: 9, plain: 'Specificity', plain_note: 'each claim is specific to this brand, category and moment', definition: 'SPECIFICITY AUDIT — every substantive claim irreplaceably specific to this brand, category, and moment', assessable: true, mapping: 'claims = what each public item says' },
 ] as const;
+/** Client-facing statement of how execution was judged: which checks applied and which could not. */
+export function checksCoverage() {
+  const used = PUBLIC_ITEM_CHECKS.filter((c) => c.assessable), not = PUBLIC_ITEM_CHECKS.filter((c) => !c.assessable);
+  return { total: PUBLIC_ITEM_CHECKS.length, assessed: used.map((c) => ({ name: c.plain, note: c.plain_note })), not_assessable: not.map((c) => ({ name: c.plain, reason: c.plain_note })) };
+}
 const DRIFT_RULE = STAGE_15_SYSTEM_PROMPT.slice(STAGE_15_SYSTEM_PROMPT.indexOf('DRIFT vs PRODUCTIVE EVOLUTION'), STAGE_15_SYSTEM_PROMPT.indexOf('PRODUCTIVE EVOLUTION —') + 160).split('\n').slice(0, 3).join('\n');
 
 export function buildAdapterSystem(): string {

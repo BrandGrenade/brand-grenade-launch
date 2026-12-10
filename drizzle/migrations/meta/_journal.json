@@ -435,6 +435,27 @@
       "when": 1795745720928,
       "tag": "0061_selection_summary_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796864962508,
+      "tag": "0062_incumbent_records_and_card_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796865210766,
+      "tag": "0063_checkpoint_c_for_validate_runs_with_incumbent",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796866264298,
+      "tag": "0064_incumbent_brand_fit_before_decision",
+      "breakpoints": true
     }
   ]
 }

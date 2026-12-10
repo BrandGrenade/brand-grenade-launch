@@ -3,6 +3,8 @@ import { recoverSavedStage, recoverStage12 } from "../saved-stage-records";
 import { stage17Scores, stage18Scores, stage20Scores, PHASE2_FIELD_SCHEMA } from "./phase2-scores";
 import { parseStage22Architecture, parseStage22Assets } from "./stage22-parse";
 import { baselineAtVersion } from '../current-position-addon';
+import { assembleIncumbent } from '../incumbent/assemble';
+import { INCUMBENT_OUTPUTS, VERDICT_REPORT_OUTPUT } from '../incumbent/report';
 import { uniqueClaims } from '../synthesiser/unique-claims';
 import { VALIDATE_OUTPUTS, ValidateOutputSchema } from '../validate-mode';
 import { EXEC_SUMMARY_OUTPUT, EXEC_SUMMARY_SCHEMA, buildExecutiveSummary, isValidateVariant } from '../executive-summary';
@@ -85,6 +87,8 @@ export interface Db {
   projectChange?(clientId: string, baseline: import('../exploration/projection').Baseline, change: { type: string; description: string }): Promise<string>;
   readProjection?(id: string, clientId: string): Promise<{ job: { status: string; error: string | null }; result: { output: unknown } | null }>;
   explorationOutputs?(runId:string,version:number):Promise<Row|null>;
+  /** Saved records for a run's existing strategy under test (never the uploaded document), or null. */
+  incumbentSource?(runId: string): Promise<import('../incumbent/assemble').IncumbentSource | null>;
 }
 
 export type Key = { id: string; scope: Scope };
@@ -103,6 +107,7 @@ export const OUTPUTS_BY_TABLE: Record<RunTable, string[]> = {
     "stage17", "stage18", "stage20", "stage21_channels", "stage22_architecture", "stage22_assets",
     ...VALIDATE_OUTPUTS,
     ...EXPLORATION_OUTPUTS,
+    ...INCUMBENT_OUTPUTS, VERDICT_REPORT_OUTPUT,
   ],
   stimulus_runs: ["room04.lenses", "room04.gates", "room04.final_prompts"],
 };
@@ -204,6 +209,8 @@ type Ctx = {
   get: (field: string) => unknown;
   db: Db;
   baseline: Row | null;
+  /** True when the run has a decided existing strategy, so its Strategy Verdict Report is listed as a document. */
+  strategyVerdict?: boolean;
 };
 const isDiagnostic = (run: RunRec) => run.table === "sessions" && run.row.run_mode === "diagnostic";
 const runStatus = (run: RunRec) => (isDiagnostic(run) ? (run.row.diagnostic_status as string | null) : (run.row.status as string | null) ?? null);
@@ -269,6 +276,13 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
     const outputs=run.row.exploration_brief&&c.db.explorationOutputs?await c.db.explorationOutputs(run.id,c.v):null;
     const value=outputs?.[outputId];
     return {content_status:value?'structured':'not_produced',schema_version:`${outputId}.v1`,content:value??null,evidence:[],fields:value?['bg_exploration_assessments.outputs']:[]};
+  }
+  if ((INCUMBENT_OUTPUTS as readonly string[]).includes(outputId) || outputId === VERDICT_REPORT_OUTPUT) {
+    const built = await incumbentFor(c);
+    const none = { content_status: 'not_produced' as const, schema_version: `${outputId}.v1`, content: null, evidence: [], fields: [] };
+    if (!built?.outputs || !built.report) return none;
+    if (outputId === VERDICT_REPORT_OUTPUT) return { content_status: 'text_only', schema_version: 'stage16.strategy_verdict.v1', content: { text: built.report.markdown, title: built.report.title, run_version: c.v }, evidence: [], fields: ['incumbent_records', 'incumbent_decisions', 'incumbent_market_items', 'incumbent_search_log', 'incumbent_execution_ratings'] };
+    return { content_status: 'structured', schema_version: `${outputId}.v1`, content: built.outputs[outputId as (typeof INCUMBENT_OUTPUTS)[number]], evidence: [], fields: ['incumbent_records', 'incumbent_decisions'] };
   }
   if ((VALIDATE_OUTPUTS as readonly string[]).includes(outputId)) {
     const saved = c.db.validateOutputs ? await c.db.validateOutputs(run.id,c.v) : null;
@@ -504,6 +518,24 @@ const recordOf = async (id: string, c: Ctx): Promise<Row | null> => {
   try { const b = await buildOutputInner(id, c); const ct = b.content as Row | null; return b.content_status === 'structured' && ct ? ((ct.record as Row | undefined) ?? ct) : null; }
   catch { return null; }
 };
+/** Existing strategy under test: assembled on read from saved records; writes nothing. Only an assessment of the confirmed statement counts. */
+async function incumbentFor(c: Ctx) {
+  if (c.run.table !== 'sessions' || !c.db.incumbentSource) return null;
+  const source = await c.db.incumbentSource(c.run.id);
+  if (!source) return null;
+  const own = c.baseline && String((c.baseline as Row)['proposition'] ?? '').trim() === String(source.record['statement']).trim() ? (c.baseline.results as Row) : null;
+  const row = { ...c.run.row, stage_10_structured: c.get('stage_10_structured'), stage_10_output: c.get('stage_10_output'), stage_11_structured: c.get('stage_11_structured'), stage_11_output: c.get('stage_11_output'), stage_13_structured: c.get('stage_13_structured'), selected_smp: c.get('selected_smp') };
+  try {
+    return assembleIncumbent({ source, session: row, baseline: own, version: c.v, brandId: typeof c.run.row.brand_name === 'string' ? brandId(c.run.row.brand_name) : '', producedAt: String(latestDecisionAt(source) ?? c.run.row.updated_at ?? '') });
+  } catch (e) { throw new AccessError('unavailable', `INCUMBENT_ASSEMBLY_FAILED: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)); }
+}
+const latestDecisionAt = (s: import('../incumbent/assemble').IncumbentSource) => s.decisions.map((d) => String(d['created_at'] ?? '')).sort().at(-1) || null;
+/** The verdict page as an added Executive Summary field; null when the run has no decided existing strategy. */
+export async function strategyVerdictForRun(db: Db, run: RunRec, v?: number) {
+  const c = await ctxFor(db, run, v);
+  const built = await incumbentFor(c);
+  return built?.report ? { version: c.v, title: built.report.title, markdown: built.report.markdown } : null;
+}
 /** Deterministic assembly from stored outputs at this version; writes nothing. */
 async function executiveSummaryOutput(c: Ctx): Promise<Built> {
   if (c.run.table !== 'sessions') throw NOT_FOUND();
@@ -524,7 +556,10 @@ async function executiveSummaryOutput(c: Ctx): Promise<Built> {
       selectedSmp: text(c.get('selected_smp')), selectionRationale: rationale && typeof rationale === 'object' ? rationale as Row : null,
       stage22Architecture: await recordOf('stage22_architecture', c), stage22Assets: await recordOf('stage22_assets', c), validate, validateStrategyOwner: typeof saved?.__strategy_owner === 'string' ? saved.__strategy_owner : null,
     });
-    return { content_status: 'structured', schema_version: EXEC_SUMMARY_SCHEMA, content: built, evidence: [], fields: ['stage_1_output', 'stage_10_output', 'stage_11_output', 'stage_12_output', 'stage_13_output', 'selected_smp', 'selection_rationale', 'stage_22_brand_architecture', 'stage_22_distinctive_assets', ...(validate ? ['validate_assessments.outputs'] : [])] };
+    // Added field only: the verdict page of a decided existing strategy. The nine sections and their text are untouched.
+    const incumbent = await incumbentFor(c);
+    const content = incumbent?.verdict_page ? { ...built, strategy_verdict: { title: 'Strategy Verdict Report: verdict page', markdown: incumbent.verdict_page, output_id: VERDICT_REPORT_OUTPUT } } : built;
+    return { content_status: 'structured', schema_version: EXEC_SUMMARY_SCHEMA, content, evidence: [], fields: ['stage_1_output', 'stage_10_output', 'stage_11_output', 'stage_12_output', 'stage_13_output', 'selected_smp', 'selection_rationale', 'stage_22_brand_architecture', 'stage_22_distinctive_assets', ...(validate ? ['validate_assessments.outputs'] : [])] };
   } catch (e) { throw new AccessError('unavailable', `EXEC_SUMMARY_ASSEMBLY_FAILED: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)); }
 }
 
@@ -539,7 +574,7 @@ export function documentId(runId: string, format: string, v: number) {
 }
 function parseDocumentId(id: string): { runId: string; format: string; v: number } | null {
   const m = /^([0-9a-f-]{36})~stage16\.([a-z_]+)~v(\d+)$/.exec(id);
-  if (!m || !([...STAGE16_FORMATS, 'executive_summary'] as readonly string[]).includes(m[2])) return null;
+  if (!m || !([...STAGE16_FORMATS, 'executive_summary', 'strategy_verdict'] as readonly string[]).includes(m[2])) return null;
   return { runId: m[1], format: m[2], v: Number(m[3]) };
 }
 function fetchRoute(clientRef: string, runId: string, v: number, outputId: string) {
@@ -558,6 +593,9 @@ function documents(c: Ctx, clientRef: string) {
   })).concat(text(c.get('stage_13_output')) ? [{
     document_id: documentId(c.run.id, 'executive_summary', c.v), output_id: EXEC_SUMMARY_OUTPUT, format: 'executive_summary' as never, version: c.v, mime: 'text/markdown',
     fetch: fetchRoute(clientRef, c.run.id, c.v, EXEC_SUMMARY_OUTPUT),
+  }] : []).concat(c.strategyVerdict ? [{
+    document_id: documentId(c.run.id, 'strategy_verdict', c.v), output_id: VERDICT_REPORT_OUTPUT, format: 'strategy_verdict' as never, version: c.v, mime: 'text/markdown',
+    fetch: fetchRoute(clientRef, c.run.id, c.v, VERDICT_REPORT_OUTPUT),
   }] : []);
 }
 function provenance(c: Ctx, fields: string[]) {
@@ -589,7 +627,7 @@ async function scopedRun(db: Db, bgClientId: string, runId: string): Promise<Run
   return run;
 }
 /** Per-request memo of repeat reads (same arguments give the same promise). Responses are unchanged. */
-const MEMO_READS = ["validateOutputs", "stimulus", "actorName", "claims", "baselineJobs"] as const;
+const MEMO_READS = ["validateOutputs", "stimulus", "actorName", "claims", "baselineJobs", "incumbentSource"] as const;
 const memoised = new WeakSet<Db>();
 export function memoReads(db: Db): Db {
   if (memoised.has(db)) return db;
@@ -621,7 +659,13 @@ async function ctxFor(rawDb: Db, run: RunRec, v: number | undefined): Promise<Ct
   const ver = v ?? vc.current;
   if (ver < 1 || ver > vc.current) throw NOT_FOUND();
   const baseline = run.table === 'sessions' && db.baselineJobs ? baselineAtVersion(await db.baselineJobs(run.id),ver) : null;
-  return { run, vc, v: ver, db, baseline, get: (f) => fieldAt(run, vc, ver, f) };
+  const c: Ctx = { run, vc, v: ver, db, baseline, get: (f) => fieldAt(run, vc, ver, f) };
+  // Only Validate, Headroom and Turnaround runs can carry an existing strategy; other runs pay no extra read.
+  if (run.table === 'sessions' && (run.row.validate_brief || run.row.exploration_brief) && db.incumbentSource) {
+    const src = await db.incumbentSource(run.id);
+    c.strategyVerdict = !!src && ['reveal', 'verdict_decision'].every((k) => src.decisions.some((d) => d['kind'] === k));
+  }
+  return c;
 }
 
 export async function handleAccess(

@@ -1,5 +1,7 @@
 import { LOC_SCORE_LABEL, pickSingle } from "@/lib/reselection";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { applyCardOrder, cardKeys } from "@/lib/stage12-card-order";
 import { parseStage11Verdicts, parseStage10Scores, type Stage11Verdict } from "@/lib/stage12-filter";
 import type { LocEnginePackage } from "@/lib/loc/decision-package";
 import {
@@ -636,6 +638,9 @@ export function SMPSelection({
   resubmitting = false,
   enhancing = false,
   fullSet = false,
+  sessionId,
+  extraCards,
+  extraCardsPending = false,
 }: {
   stage12Output: string;
   stage11Output?: string;
@@ -662,6 +667,12 @@ export function SMPSelection({
   enhancing?: boolean;
   /** Reselection shows saved eliminated candidates too, with their unchanged verdicts. */
   fullSet?: boolean;
+  /** Run id: when given, the cards are shown in the run's recorded random order. */
+  sessionId?: string;
+  /** Further cards shown on equal footing (the client's existing strategy under test). */
+  extraCards?: SMPCard[];
+  /** True until it is known whether there are further cards, so an order is never drawn for an incomplete set. */
+  extraCardsPending?: boolean;
 
 }) {
   const stage11ByLine = useMemo(() => {
@@ -724,15 +735,40 @@ export function SMPSelection({
       : null);
 
 
-  const cards = useMemo(() => [...coreCards, ...locCards], [coreCards, locCards]);
+  const [selectedCoreIdx, setSelectedCoreIdx] = useState<number | null>(null);
+  const [selectedLocIdx, setSelectedLocIdx] = useState<number | null>(null);
+  const unorderedCards = useMemo(
+    () => [...coreCards, ...locCards, ...(extraCards ?? [])].map((c, i) => ({ ...c, cardNumber: i + 1 })),
+    [coreCards, locCards, extraCards],
+  );
+  // The order is drawn at random once per run by the database and recorded; it is never chosen here.
+  const [cardOrder, setCardOrder] = useState<string[] | null>(null);
+  const [cardOrderError, setCardOrderError] = useState<string | null>(null);
+  const cardKeyList = useMemo(() => cardKeys(unorderedCards), [unorderedCards]);
+  const cardKeySignature = cardKeyList.join("\u001f");
+  useEffect(() => {
+    if (!sessionId || enhancing || extraCardsPending || cardKeyList.length === 0) return;
+    let cancelled = false;
+    setCardOrderError(null);
+    void supabase.rpc("bg_stage12_card_order", { p_session_id: sessionId, p_cards: cardKeyList }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error || !Array.isArray(data)) { setCardOrder(null); setCardOrderError("The card order could not be recorded. Reload the page to try again."); return; }
+      setCardOrder(data as string[]);
+      setSelectedCoreIdx(null);
+      setSelectedLocIdx(null);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, enhancing, extraCardsPending, cardKeySignature]);
+  const orderedCards = useMemo(() => applyCardOrder(unorderedCards, cardOrder), [unorderedCards, cardOrder]);
+  const awaitingOrder = !!sessionId && !enhancing && unorderedCards.length > 0 && (extraCardsPending || !orderedCards);
+  const cards = useMemo(() => (awaitingOrder ? [] : orderedCards ?? unorderedCards), [awaitingOrder, orderedCards, unorderedCards]);
   const usingStage11Fallback = useMemo(
     () => (stage12Output ? parsePropositions(stage12Output).length === 0 : true) && coreCards.length > 0,
     [stage12Output, coreCards.length],
   );
 
 
-  const [selectedCoreIdx, setSelectedCoreIdx] = useState<number | null>(null);
-  const [selectedLocIdx, setSelectedLocIdx] = useState<number | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [manualLine, setManualLine] = useState("");
   const [manualField, setManualField] = useState("");
@@ -1045,13 +1081,18 @@ export function SMPSelection({
         </div>
       )}
 
+      {awaitingOrder && (
+        <p className="text-body-sm mb-4 text-text-secondary" role="status">
+          {cardOrderError ?? "Putting the propositions in this run's recorded random order…"}
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {cards.map((card, idx) => {
           const isLoc = !!(card.source && card.source !== "CORE");
           const isSelected = isLoc ? selectedLocIdx === idx : selectedCoreIdx === idx;
           return (
             <button
-              key={card.cardNumber}
+              key={`${card.source ?? "CORE"}|${card.smpLine}|${card.cardNumber}`}
               type="button"
               onClick={() => toggleSelect(idx)}
               className="text-left transition-all animate-fade-in"

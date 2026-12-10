@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Stage9Schema, Stage10CurrentPositionSchema, Stage11CurrentPositionSchema, Stage13CurrentPositionSchema } from "../structured-output";
 import { Stage12PropositionsSchema } from "../saved-stage-records";
 import { VALIDATE_OUTPUTS, ValidateOutputSchema } from '../validate-mode';
+import { INCUMBENT_OUTPUTS } from '../incumbent/report';
 import {EXPLORATION_OUTPUTS} from '../exploration/modes';
 
 export type ContractStatus = "structured" | "text_only" | "unavailable" | "conditional";
@@ -200,6 +201,8 @@ export const CONTRACTS: OutputContract[] = [
   { output_id: "stage16.workshop", schema_version: "stage16.document.v1", status: "text_only", content: textDoc, note: "Final document; served as text." },
   { output_id: "stage16.vision", schema_version: "stage16.document.v1", status: "text_only", content: textDoc, note: "Final document; served as text." },
   { output_id: "stage16.valuation", schema_version: "stage16.document.v1", status: "text_only", content: textDoc, note: "Final document; served as text." },
+  ...INCUMBENT_OUTPUTS.map((output_id) => ({ output_id, schema_version: `${output_id}.v1`, status: 'conditional' as const, content: z.object({ data: z.record(z.unknown()), creative_continued: z.boolean(), metadata: z.object({ contract_version: z.literal('1.1'), output_id: z.literal(output_id), run_id: z.string().uuid(), run_version: z.number().int().min(1) }).passthrough() }), note: 'Only on Validate, Headroom or Turnaround runs with a confirmed existing strategy and a recorded verdict decision; assembled on read from saved records. Never carries the uploaded document.' })),
+  { output_id: "stage16.strategy_verdict", schema_version: "stage16.strategy_verdict.v1", status: "conditional", content: z.object({ text: str, title: z.literal('Strategy Verdict Report'), run_version: z.number().int().min(1) }), note: "Client-facing Strategy Verdict Report, assembled deterministically from saved records once the verdict decision is recorded." },
   { output_id: "stage16.executive_summary", schema_version: "stage16.executive_summary.v1", status: "structured", content: z.object({ record: ExecutiveSummarySchema, text: z.string().min(1) }), note: "Scannable Executive Summary assembled deterministically from stored outputs; nine sections with source stages." },
   {
     output_id: "stage21_channels",

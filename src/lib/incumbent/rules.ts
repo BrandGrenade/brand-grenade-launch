@@ -1,8 +1,7 @@
 // Existing strategy as a contender ("Incumbent"): pure rules only.
 // The Incumbent's scores come from the existing current-position records
 // (Stage 10/11/13) under the unchanged rubric; nothing here rescored anything.
-import { STAGE_10_FLOORS, STAGE_10_WEIGHTED_MAX } from '../stage12-filter';
-import { validateVerdict, type Reason } from '../validate-mode';
+import { COMPOSITE_GAP_POINTS, validateVerdict, type Reason } from '../validate-mode';
 import { Stage10CurrentPositionSchema, Stage11CurrentPositionSchema, Stage13CurrentPositionSchema } from '../structured-output';
 
 // ── Named constants (every threshold lives here) ───────────────────────────
@@ -16,9 +15,8 @@ export const MIN_CHANNELS_PER_MARKET = 3;
 export const MIN_SPREAD_MONTHS = 12;
 /** Below this share of items supporting the Incumbent, failed checks read as Weak rather than Inconsistent. */
 export const WEAK_SUPPORT_SHARE = 0.5;
-/** A BG proposition beating the Incumbent by this share of the Stage 10 weighted scale raises the flag. */
-export const MATERIAL_MARGIN_FRACTION = 0.1;
-export const MATERIAL_MARGIN_POINTS = MATERIAL_MARGIN_FRACTION * STAGE_10_WEIGHTED_MAX;
+/** Validate's existing material margin on the Stage 10 /90 scale: the one named threshold for both. */
+export const MATERIAL_MARGIN_POINTS = COMPOSITE_GAP_POINTS;
 export const STRONGER_ALTERNATIVE_FLAG = 'Stronger alternative available';
 export const CARD_DISPLAY_RULE = 'expandable full text on every card';
 export const INCUMBENT_LABEL = 'client_supplied';
@@ -107,35 +105,38 @@ export type StrategyInput = {
   stage13Final?: { verdict: string; section5_mode?: string | null } | null;
 };
 export function strategyResult(input: StrategyInput): { state: StrategyState; reasons: Reason[]; composite: number | null; stronger_alternative: null | { flag: typeof STRONGER_ALTERNATIVE_FLAG; margin: number; threshold: number } } {
-  // 1. Validate's existing rule separates a weak position from a weak evidence base.
+  // One logic: Validate's existing rule decides. Below a minimum standard with no fatal crack is Refresh;
+  // a fatal crack is Replace. The only additions are the listed Stage 11/13 outcomes Validate does not read.
   let existing: ReturnType<typeof validateVerdict> | null = null;
   try { existing = validateVerdict({ sourceKind: 'client', baseline: input.baseline, bestAlternativeComposite: input.bestAlternativeComposite }); }
   catch (e) { if (!(e instanceof Error) || !e.message.startsWith('VALIDATE_VERDICT_RULE_UNRESOLVED')) throw e; }
   if (existing?.verdict === 'INSUFFICIENT EVIDENCE') return { state: 'insufficient', reasons: existing.reasons, composite: null, stronger_alternative: null };
   const s10 = Stage10CurrentPositionSchema.parse(input.baseline['10']);
   const s11 = Stage11CurrentPositionSchema.parse(input.baseline['11']);
-  const s13 = Stage13CurrentPositionSchema.parse(input.baseline['13']);
   const gap = input.bestAlternativeComposite === null ? null : Math.round((input.bestAlternativeComposite - s10.composite) * 10) / 10;
   const stronger = gap !== null && gap >= MATERIAL_MARGIN_POINTS ? { flag: STRONGER_ALTERNATIVE_FLAG, margin: gap, threshold: MATERIAL_MARGIN_POINTS } as const : null;
-  // 2. Fails a hard floor, Stage 11 or Stage 13.
-  const fail: Reason[] = [];
-  if (s10.truth_strength.score < STAGE_10_FLOORS.truthStrength || s10.competitive_impossibility.score < STAGE_10_FLOORS.competitiveImpossibility) fail.push({ code: 'STAGE10_FLOOR_BREACHED', evidence: { truth: s10.truth_strength, competitive_impossibility: s10.competitive_impossibility } });
+  const done = (state: StrategyState, reasons: Reason[]) => ({ state, reasons, composite: s10.composite, stronger_alternative: stronger });
+  // Replace: a fatal crack, or brand fit failed on the Incumbent's own saved Stage 13.
+  const fail: Reason[] = existing?.verdict === 'REPLACE' ? [...existing.reasons] : [];
   const fatal = (['T1', 'T2', 'T3', 'T4'] as const).filter((k) => s11.tests[k].result === 'CRACKS');
-  if (fatal.length) fail.push({ code: 'FATAL_T1_T4_CRACK', evidence: fatal.map((k) => ({ test: k, ...s11.tests[k] })) });
-  if (s11.verdict === 'ELIMINATED') fail.push({ code: 'STAGE11_ELIMINATED', evidence: { verdict: s11.verdict, fatal: s11.fatal } });
+  if (fatal.length && !fail.some((r) => r.code === 'FATAL_T1_T4_CRACK')) fail.push({ code: 'FATAL_T1_T4_CRACK', evidence: fatal.map((k) => ({ test: k, ...s11.tests[k] })) });
+  // An elimination that rests only on the Stage 10 minimum standard is not a fatal crack.
+  if (s11.verdict === 'ELIMINATED' && s11.fatal.some((f) => f !== 'STAGE10-FLOOR')) fail.push({ code: 'STAGE11_ELIMINATED', evidence: { verdict: s11.verdict, fatal: s11.fatal } });
   if (input.stage13Final?.verdict === 'RETURN TO STAGE 12 — RESELECT SMP') fail.push({ code: 'STAGE13_BRAND_FIT_FAILED', evidence: input.stage13Final });
-  if (fail.length) return { state: 'fail', reasons: fail, composite: s10.composite, stronger_alternative: stronger };
+  if (fail.length) return done('fail', fail);
   if (input.stage13Final?.verdict === 'HUMAN REVIEW REQUIRED') throw new Error(`INCUMBENT_VERDICT_RULE_UNRESOLVED: ${JSON.stringify({ stage13: input.stage13Final })}`);
-  // 3. Refresh reason codes (Validate's, plus the listed additions).
-  const refresh: Reason[] = [];
-  if (gap !== null && gap >= 10) refresh.push({ code: 'COMPOSITE_GAP_AT_LEAST_10_OF_90', evidence: { baseline: s10.composite, best: input.bestAlternativeComposite, gap } });
-  if (['VALIDATED WITH STRATEGIC NOTE', 'VALIDATED — EXPOSED'].includes(s11.verdict)) refresh.push({ code: 'STAGE11_STRATEGIC_NOTE_OR_EXPOSED', evidence: { verdict: s11.verdict, note: s11.strategic_note, exposure: s11.exposure_note } });
+  // Refresh: Validate's reason codes, plus the listed additions.
+  const refresh: Reason[] = existing?.verdict === 'REFRESH' ? [...existing.reasons] : [];
   if (s11.verdict === 'REWRITTEN') refresh.push({ code: 'STAGE11_REWRITE_REQUIRED', evidence: { verdict: s11.verdict, rewrite: s11.rewrite } });
-  for (const [k, v] of Object.entries(s13.credibility)) if (v.score <= 5) refresh.push({ code: 'CREDIBILITY_AT_OR_BELOW_5', evidence: { dimension: k, ...v } });
   if (input.stage13Final?.verdict === 'CONFIRMED WITH ADJUSTMENTS — PROCEED' && input.stage13Final.section5_mode === 'OPERATIONAL_REQUIREMENTS') refresh.push({ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS', evidence: input.stage13Final });
-  if (refresh.length) return { state: 'refresh', reasons: refresh, composite: s10.composite, stronger_alternative: stronger };
-  // 4. Passes with no Refresh reason codes.
-  return { state: 'pass', reasons: [{ code: 'FLOORS_AND_PRESSURE_TESTS_PASS', evidence: { stage10: s10.code_verdict, stage11: s11.verdict, gap, credibility: s13.credibility } }], composite: s10.composite, stronger_alternative: stronger };
+  if (refresh.length) return done('refresh', refresh);
+  if (existing?.verdict === 'KEEP') return done('pass', existing.reasons);
+  // Never guess a case Validate's rule does not cover.
+  throw new Error(`INCUMBENT_VERDICT_RULE_UNRESOLVED: ${JSON.stringify({ stage11: s11.verdict, gap })}`);
+}
+/** Brand fit (Validate's existing stage13_current_position check) must be saved on the Incumbent before the verdict decision. */
+export function requireBrandFitBeforeDecision(baseline: Record<string, unknown>) {
+  if (!Stage13CurrentPositionSchema.safeParse(baseline['13']).success) throw new Error('INCUMBENT_BRAND_FIT_REQUIRED_BEFORE_DECISION: the brand-fit check on the existing strategy has not been saved');
 }
 export type StrategyResult = ReturnType<typeof strategyResult>;
 

@@ -5,6 +5,7 @@
 import { metadata } from '../access/foundations';
 import { STAGE_10_FLOORS, STAGE_10_WEIGHTED_MAX } from '../stage12-filter';
 import type { Reason } from '../validate-mode';
+import { checksCoverage } from './stage15-adapter';
 import { EXECUTION_NOT_ASSESSED, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, demandLink, executionFixFirst, type Enactment, type ExecutionResult, type Handover, type IncumbentLevel, type MarketItem, type MarketVerdict, type OverallPosition, type Scope, type StrategyResult, type Verdict } from './rules';
 
 export const INCUMBENT_OUTPUTS = ['incumbent.verdict', 'incumbent.comparison', 'incumbent.execution', 'incumbent.decision'] as const;
@@ -58,7 +59,7 @@ export function buildIncumbentOutputs(a: ReportInput) {
       incumbent: { statement: a.record.statement, level: a.record.level, scope: a.record.scope, citation: a.record.citation, label: 'client_supplied' },
     },
     'incumbent.comparison': { ...cmp, pressure_tests: { incumbent: s11 ? { verdict: s11['verdict'], tests: s11['tests'] } : null, strongest_bg_verdict: a.strongest?.pressure_test_verdict ?? null }, brand_fit: s13 ? { credibility: s13['credibility'], most_vulnerable: s13['most_vulnerable'] } : null, stronger_alternative: a.strategy.stronger_alternative, blind_pick_was_incumbent: a.decision.blind_pick_was_incumbent },
-    'incumbent.execution': { markets: a.markets.map((m) => ({ market: m.execution.market, rating: m.execution.rating, basis: m.execution.basis, declared_enactment: m.execution.declared_enactment, declared_disagrees_with_evidence: m.execution.declared_disagrees_with_evidence, drift_findings: m.execution.drift_findings, not_assessable_checks: m.execution.not_assessable_checks, spread: m.execution.spread, search_complete: m.execution.search_complete, search_log_summary: m.execution.search_log_summary })), required_channels: [...REQUIRED_CHANNELS], period_months: SEARCH_PERIOD_MONTHS },
+    'incumbent.execution': { markets: a.markets.map((m) => ({ market: m.execution.market, rating: m.execution.rating, basis: m.execution.basis, declared_enactment: m.execution.declared_enactment, declared_disagrees_with_evidence: m.execution.declared_disagrees_with_evidence, drift_findings: m.execution.drift_findings, not_assessable_checks: m.execution.not_assessable_checks, spread: m.execution.spread, search_complete: m.execution.search_complete, search_log_summary: m.execution.search_log_summary })), required_channels: [...REQUIRED_CHANNELS], period_months: SEARCH_PERIOD_MONTHS, checks_coverage: checksCoverage() },
     'incumbent.decision': { blind_pick: { proposition: a.decision.blind_pick, by: a.decision.blind_pick_by, at: a.decision.blind_pick_at, was_incumbent: a.decision.blind_pick_was_incumbent }, reveal: { by: a.decision.revealed_by, at: a.decision.revealed_at }, verdict_decision: { by: a.decision.decided_by, at: a.decision.decided_at, governing_verdict: a.decision.governing_verdict, overrides: a.markets.filter((m) => m.overridden).map((m) => ({ market: m.computed.market, from: m.computed.verdict, to: m.decided, reason: m.reason })), stronger_alternative_decision: a.decision.stronger_alternative_decision }, proposition_proceeding: a.decision.proceeding, blind_pick_differs_from_proceeding: !a.decision.proceeding.blocked && a.decision.proceeding.proposition.trim() !== a.decision.blind_pick.trim() },
   };
   const market = a.markets.length === 1 ? a.markets[0]!.computed.market : 'multiple';
@@ -71,6 +72,8 @@ export function buildIncumbentOutputs(a: ReportInput) {
 // ── Plain client language ──────────────────────────────────────────────────
 const REASON_TEXT: Record<string, (e: any) => string> = {
   STAGE10_FLOOR_BREACHED: () => 'It falls below a minimum standard for truth or for being hard to copy.',
+  'floor breached: Truth, no fatal crack': (e) => `It falls below the minimum standard for truth (${e?.score} against a minimum of ${e?.floor}), without breaking under a core pressure test.`,
+  'floor breached: Competitive Impossibility, no fatal crack': (e) => `It falls below the minimum standard for being hard to copy (${e?.score} against a minimum of ${e?.floor}), without breaking under a core pressure test.`,
   FATAL_T1_T4_CRACK: () => 'It breaks under one of the four core pressure tests.',
   STAGE11_ELIMINATED: () => 'It did not survive the pressure tests.',
   STAGE13_BRAND_FIT_FAILED: () => 'It does not fit the brand as it stands.',
@@ -121,7 +124,9 @@ export function buildVerdictReport(a: ReportInput): { title: string; output_id: 
     s13 ? table(['Brand fit measure', 'Score (out of 10)'], CRED.map(([k, l]) => [l, score(s13['credibility'], k)])) : 'Brand fit: not available.',
     d.blind_pick_was_incumbent ? 'Chosen without knowing which option was the existing strategy, the reviewer picked the existing strategy.' : 'Chosen without knowing which option was the existing strategy, the reviewer picked a different option.',
     ...(a.strategy.stronger_alternative ? [`Stronger alternative available: an alternative scores ${a.strategy.stronger_alternative.margin} points higher. Reviewer decision: ${d.stronger_alternative_decision ?? 'not recorded'}.`] : [])];
-  const exec = [`## How it shows up in market`, ...a.markets.flatMap((m) => { const e = m.execution; return [`### ${e.market}: ${e.rating}`, e.basis, ...(e.declared_disagrees_with_evidence ? [`Note: the client says “${e.declared_enactment}”, which the public evidence does not support.`] : []),
+  const cov = checksCoverage();
+  const exec = [`## How it shows up in market`, `Execution was judged on ${cov.assessed.length} of ${cov.total} consistency checks: ${cov.assessed.map((c) => c.name.toLowerCase()).join(', ')}. The other ${cov.not_assessable.length} could not be assessed, because they were designed for work produced inside our own process:`,
+    table(['Check not assessable', 'Why'], cov.not_assessable.map((c) => [c.name, c.reason])), ...a.markets.flatMap((m) => { const e = m.execution; return [`### ${e.market}: ${e.rating}`, e.basis, ...(e.declared_disagrees_with_evidence ? [`Note: the client says “${e.declared_enactment}”, which the public evidence does not support.`] : []),
     ...(e.drift_findings.length ? [table(['Finding', 'Rests on items'], e.drift_findings.map((f) => [f.finding, f.item_ids.join(', ')]))] : []),
     table(['Channel', 'Searched', 'Items found'], e.search_log_summary.map((s) => [s.channel, s.completed ? `Yes, ${day(s.last_searched_on)}` : s.searched ? 'Started, not completed' : 'No', s.items_found])), `Search covered the last ${SEARCH_PERIOD_MONTHS} months. ${e.spread.items} items across ${e.spread.channels} channels.`]; })];
   const todo = [`## What to do`, ...a.markets.map((m) => `**${m.computed.market}: ${m.decided}.** ${ACTIONS[m.decided]}${m.overridden ? ` Reviewer changed this from ${m.computed.verdict}: ${m.reason}` : ''}`),

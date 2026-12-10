@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as R from './rules';
 import { buildIncumbentOutputs, buildVerdictReport, internalTerms, verdictPage, INCUMBENT_OUTPUTS, type ReportInput } from './report';
 import { STAGE_10_WEIGHTED_MAX } from '../stage12-filter';
+import { COMPOSITE_GAP_POINTS, validateVerdict } from '../validate-mode';
 import { STAGE_15_SYSTEM_PROMPT } from '../stage15-prompt';
 import { PUBLIC_ITEM_CHECKS, buildAdapterMessage } from './stage15-adapter';
 
@@ -40,21 +41,25 @@ describe('execution rating', () => {
 describe('verdict precedence (first rule that applies)', () => {
   const v = (m: ReturnType<typeof make>, e = exec(), s13?: R.StrategyInput['stage13Final']) => R.marketVerdict(R.strategyResult({ ...m, stage13Final: s13 ?? null }), e);
   it('1. insufficient strategy evidence with a low score gives Insufficient evidence, not Replace', () => { const m = make(); m.baseline['10'].truth_strength = { ...dim, score: 2 }; m.baseline['11'].tests.T1.result = 'CRACKS'; m.bestAlternativeComposite = null; expect(v(m).verdict).toBe('Insufficient evidence'); const n = make(); n.baseline['10'].truth_strength = { ...dim, score: 2 }; (n.baseline as Record<string, unknown>)['13'] = { credibility: {} }; expect(v(n).verdict).toBe('Insufficient evidence'); });
-  it('2. Replace on a hard floor', () => { const m = make(); m.baseline['10'].competitive_impossibility.score = 5; expect(v(m)).toMatchObject({ verdict: 'Replace', reasons: [{ code: 'STAGE10_FLOOR_BREACHED' }, {}] }); });
-  it('2. Replace on a failed pressure test', () => { const m = make(); m.baseline['11'].tests.T3.result = 'CRACKS'; expect(v(m).verdict).toBe('Replace'); const n = make(); n.baseline['11'].verdict = 'ELIMINATED'; expect(v(n).reasons[0]!.code).toBe('STAGE11_ELIMINATED'); });
+  it('2. below a minimum standard with no fatal crack is Refresh, with Validate\'s reason code', () => { const m = make(); m.baseline['10'].competitive_impossibility.score = 5; expect(v(m)).toMatchObject({ verdict: 'Refresh', reasons: [{ code: 'floor breached: Competitive Impossibility, no fatal crack' }, {}] }); });
+  it('2. gives the same answer as Validate on every shared case (one logic)', () => { const cases: [(m: ReturnType<typeof make>) => void, string][] = [[() => {}, 'KEEP'], [(m) => { m.baseline['10'].truth_strength = { ...dim, score: 4 }; }, 'REFRESH'], [(m) => { m.baseline['10'].truth_strength = { ...dim, score: 4 }; m.baseline['11'].tests.T2.result = 'CRACKS'; }, 'REPLACE'], [(m) => { m.bestAlternativeComposite = 73; }, 'REFRESH'], [(m) => { m.bestAlternativeComposite = null; }, 'INSUFFICIENT EVIDENCE']]; const map: Record<string, string> = { KEEP: 'pass', REFRESH: 'refresh', REPLACE: 'fail', 'INSUFFICIENT EVIDENCE': 'insufficient' }; for (const [mut, expected] of cases) { const m = make(); mut(m); expect(validateVerdict({ sourceKind: 'client', ...m }).verdict).toBe(expected); expect(R.strategyResult(m).state).toBe(map[expected]); } });
+  it('2. a fatal crack is Replace even when the minimum standards are met', () => { const m = make(); m.baseline['11'].tests.T3.result = 'CRACKS'; expect(v(m)).toMatchObject({ verdict: 'Replace', reasons: [{ code: 'FATAL_T1_T4_CRACK' }, {}] }); });
+  it('2. an elimination resting only on the minimum standard is not a fatal crack', () => { const m = make(); m.baseline['10'].truth_strength = { ...dim, score: 4 }; m.baseline['11'].verdict = 'ELIMINATED'; m.baseline['11'].fatal = ['STAGE10-FLOOR']; expect(v(m).verdict).toBe('Refresh'); });
+  it('brand fit must be saved on the existing strategy before the verdict decision', () => { expect(() => R.requireBrandFitBeforeDecision(make().baseline)).not.toThrow(); const m = make(); (m.baseline as Record<string, unknown>)['13'] = null; expect(() => R.requireBrandFitBeforeDecision(m.baseline)).toThrow('INCUMBENT_BRAND_FIT_REQUIRED_BEFORE_DECISION'); });
+  it('2. Replace on a failed pressure test', () => { const n = make(); n.baseline['11'].verdict = 'ELIMINATED'; n.baseline['11'].fatal = ['T2']; n.baseline['11'].tests.T2.result = 'CRACKS'; expect(v(n).reasons.map((r) => r.code)).toEqual(expect.arrayContaining(['FATAL_T1_T4_CRACK', 'STAGE11_ELIMINATED'])); expect(v(n).verdict).toBe('Replace'); });
   it('2. Replace on failed brand fit', () => expect(v(make(), exec(), { verdict: 'RETURN TO STAGE 12 — RESELECT SMP' }).verdict).toBe('Replace'));
   it('3. Refresh with Weak execution gives "Refresh; execution also Weak"', () => { const m = make(); m.baseline['13'].credibility.audience_permission = { ...dim, score: 5 }; expect(v(m, exec({ checks: fail, items: items(6, 'UK', 4) })).label).toBe('Refresh; execution also Weak'); });
   it('3. Refresh on each existing reason code and each addition', () => { const a = make(); a.baseline['11'].verdict = 'VALIDATED — EXPOSED'; expect(v(a).verdict).toBe('Refresh'); const b = make(); b.bestAlternativeComposite = 73; expect(v(b).reasons[0]!.code).toBe('COMPOSITE_GAP_AT_LEAST_10_OF_90'); const c = make(); c.baseline['11'].verdict = 'REWRITTEN'; expect(v(c).reasons[0]!.code).toBe('STAGE11_REWRITE_REQUIRED'); expect(v(make(), exec(), { verdict: 'CONFIRMED WITH ADJUSTMENTS — PROCEED', section5_mode: 'OPERATIONAL_REQUIREMENTS' }).reasons[0]!.code).toBe('STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS'); expect(v(make(), exec(), { verdict: 'CONFIRMED WITH ADJUSTMENTS — PROCEED', section5_mode: 'GUARDRAILS' }).verdict).toBe('Keep'); });
   it('4. a pass follows execution: Keep, Re-enact, Reactivate', () => { expect(v(make()).verdict).toBe('Keep'); expect(v(make(), exec({ checks: fail })).verdict).toBe('Re-enact'); expect(v(make(), exec({ checks: fail, items: items(6, 'UK', 5) })).verdict).toBe('Re-enact'); expect(v(make(), exec({ items: [] })).verdict).toBe('Reactivate'); });
   it('4. an execution-insufficient pass gives "Keep or Re-enact: execution not assessed"', () => expect(v(make(), exec({ items: items(3) })).label).toBe('Keep or Re-enact: execution not assessed'));
-  it('execution is always reported as a secondary note', () => { const m = make(); m.baseline['10'].truth_strength = { ...dim, score: 3 }; expect(v(m, exec({ items: [] })).label).toBe('Replace; execution also Not visible in market'); });
+  it('execution is always reported as a secondary note', () => { const m = make(); m.baseline['11'].tests.T1.result = 'CRACKS'; expect(v(m, exec({ items: [] })).label).toBe('Replace; execution also Not visible in market'); });
   it('every verdict carries reason codes with evidence', () => { for (const r of v(make()).reasons) { expect(r.code).toBeTruthy(); expect(r.evidence).toBeTruthy(); } });
   it('an unresolved brand-fit outcome is a named error, never a guess', () => expect(() => v(make(), exec(), { verdict: 'HUMAN REVIEW REQUIRED' })).toThrow('INCUMBENT_VERDICT_RULE_UNRESOLVED'));
 });
 
 describe('material margin', () => {
-  it('is one named constant: 10% of the weighted scale', () => expect(R.MATERIAL_MARGIN_POINTS).toBe(0.1 * STAGE_10_WEIGHTED_MAX));
-  it('flags but never sets Replace on its own', () => { const m = make(); m.bestAlternativeComposite = 72; const s = R.strategyResult(m); expect(s.stronger_alternative).toMatchObject({ flag: 'Stronger alternative available', margin: 9 }); expect(s.state).toBe('pass'); expect(R.marketVerdict(s, exec()).verdict).toBe('Keep'); const n = make(); n.bestAlternativeComposite = 71.9; expect(R.strategyResult(n).stronger_alternative).toBeNull(); });
+  it("is Validate's existing 10-point threshold, as one named constant", () => { expect(R.MATERIAL_MARGIN_POINTS).toBe(COMPOSITE_GAP_POINTS); expect(COMPOSITE_GAP_POINTS).toBe(10); });
+  it('flags but never sets Replace on its own', () => { const m = make(); m.bestAlternativeComposite = 73; const s = R.strategyResult(m); expect(s.stronger_alternative).toMatchObject({ flag: 'Stronger alternative available', margin: 10, threshold: 10 }); expect(s.state).toBe('refresh'); expect(R.marketVerdict(s, exec()).verdict).toBe('Refresh'); const n = make(); n.bestAlternativeComposite = 72.9; expect(R.marketVerdict(R.strategyResult(n), exec()).verdict).toBe('Keep'); expect(R.strategyResult(n).stronger_alternative).toBeNull(); });
   it('the reviewer may then choose Replace, only with a reason', () => { const m = make(); m.bestAlternativeComposite = 72; const mv = R.marketVerdict(R.strategyResult(m), exec()); expect(() => R.decideMarket(mv, { override: 'Replace', reason: ' ' })).toThrow('INCUMBENT_OVERRIDE_REASON_REQUIRED'); expect(R.decideMarket(mv, { override: 'Replace', reason: 'Alternative is materially stronger' })).toMatchObject({ computed: 'Keep', decided: 'Replace', overridden: true }); expect(R.decideMarket(mv, { confirm: true })).toMatchObject({ decided: 'Keep', overridden: false }); });
 });
 
@@ -102,7 +107,7 @@ const variants: [string, () => ReportInput][] = [
   ['Re-enact', () => input({ e: exec({ checks: fail }) })],
   ['Reactivate', () => input({ e: exec({ items: [] }) })],
   ['Refresh', () => { const m = make(); m.baseline['11'].verdict = 'VALIDATED — EXPOSED'; return input({ m }); }],
-  ['Replace', () => { const m = make(); m.baseline['10'].truth_strength = { ...dim, score: 3 }; return input({ m }); }],
+  ['Replace', () => { const m = make(); m.baseline['11'].tests.T2.result = 'CRACKS'; return input({ m }); }],
   ['Insufficient evidence', () => { const m = make(); m.bestAlternativeComposite = null; return input({ m }); }],
   [R.EXECUTION_NOT_ASSESSED, () => input({ e: exec({ items: items(2) }) })],
 ];
@@ -114,6 +119,8 @@ describe('Strategy Verdict Report', () => {
     expect(internalTerms(r.markdown)).toEqual([]);
     expect(R.documentLeaks(r.markdown, DOC, base.line)).toEqual([]);
     expect(r.markdown).toContain(base.line);
+    expect(r.markdown).toContain('Execution was judged on 3 of 9 consistency checks: derivation, voice consistency, specificity.');
+    for (const c of ['Constraint integrity', 'Overlap between propositions', 'Category convention contamination', 'Brand fit consistency', 'Differentiation from reference work', 'Language compliance']) expect(r.markdown).toContain(`| ${c} |`);
   });
   it('separates the three evidence parts, in order, then lists what was missing', () => { const md = buildVerdictReport(input()).markdown; const at = ["### 1. From the client's document", '### 2. Our independent public research', '### 3. Our assessment', '### What was missing'].map((h) => md.indexOf(h)); expect(at.every((n) => n > 0)).toBe(true); expect([...at].sort((x, y) => x - y)).toEqual(at); const part1 = md.slice(at[0], at[1]); expect(part1).toContain('sha256:abc123'); expect(part1).not.toContain('example.com'); });
   it('sections run in the required order and the verdict page stands alone', () => { const a = input(), md = buildVerdictReport(a).markdown; const order = ['## Verdict', '## What was tested', '## Head to head', '## How it shows up in market', '## What to do', '## Evidence and gaps'].map((h) => md.indexOf(h)); expect([...order].sort((x, y) => x - y)).toEqual(order); const page = verdictPage(a); for (const s of ['Overall position', 'Confidence', 'Decided by Adrian Pritchard on 2026-12-09', '| UK | Keep | execution Strong |']) expect(page).toContain(s); });

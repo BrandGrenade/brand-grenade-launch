@@ -1,3 +1,8 @@
 - The Incumbent is scored only through the existing current-position records (Stage 10/11/13); rules.ts reads them and never rescored or adds a second rubric; why: one scoring system, existing candidates unchanged.
 - rules.ts and report.ts are pure and never receive the uploaded document, only the confirmed statement and citation; why: document content must not reach outputs or reports.
 - Every execution and margin threshold is a named constant in rules.ts; why: thresholds change without touching logic.
+- strategyResult delegates to Validate's validateVerdict and only adds the listed Stage 11/13 outcomes; the material margin is Validate's COMPOSITE_GAP_POINTS; why: one verdict logic and one threshold, no divergence.
+- Incumbent state, the four incumbent.* outputs and stage16.strategy_verdict are assembled on read by assemble.ts from saved records (never stored); only a current-position job whose proposition equals the confirmed statement counts as its baseline; why: same records give the same report and another brand's baseline can never be used.
+- Order and permissions (blind pick, reveal, brand fit before decision, Admin-only continue to creative, deletion at lock) are enforced by the bg_incumbent_* database functions, tested in scripts/test-incumbent-records.sql (run through the migration tool; it rolls itself back); why: every screen and caller is covered identically.
+- The execution-rating model call passes no run id; why: it must never write to the run or trigger its stage rules.
+- Checkpoint C on a Validate run is allowed only when the run has a bound incumbent_records row; why: plain Validate runs keep comparators only.

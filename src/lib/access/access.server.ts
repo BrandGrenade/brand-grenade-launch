@@ -156,7 +156,7 @@ export function supabaseDb(sb: any): Db {
       return typeof data === "string" && data ? data : null;
     },
     async baselineJobs(id) {
-      const {data}=await retryRead(() => sb.from('current_position_addon_jobs').select('id,status,published_version,results,source_manifest,error_code,error_message,valuation_document,valuation_document_error').eq('session_id',id).eq('status','complete'), 'BASELINE_EVIDENCE_READ_FAILED');
+      const {data}=await retryRead(() => sb.from('current_position_addon_jobs').select('id,status,published_version,results,source_manifest,proposition,error_code,error_message,valuation_document,valuation_document_error').eq('session_id',id).eq('status','complete'), 'BASELINE_EVIDENCE_READ_FAILED');
       return data ?? [];
     },
     async brandSources(clientId) {
@@ -214,6 +214,10 @@ export function supabaseDb(sb: any): Db {
     async validateOutputs(id, version) {
       const {data}=await retryRead(()=>sb.from('validate_assessments').select('outputs,subject_brand,brief').eq('session_id',id).eq('run_version',version).order('assessment_revision',{ascending:false}).limit(1).maybeSingle(),'VALIDATE_OUTPUT_READ_FAILED');
       return data?.outputs ? {...data.outputs, __subject_brand: data.subject_brand, __strategy_owner: data.brief?.strategyOwner ?? null} : null;
+    },
+    async incumbentSource(id) {
+      const { loadIncumbentSource } = await import('../incumbent/incumbent.server');
+      return loadIncumbentSource(sb as never, id);
     },
     async explorationOutputs(id,version){
       const {data}=await retryRead(()=>sb.from('bg_exploration_assessments').select('outputs').eq('session_id',id).eq('run_version',version).order('created_at',{ascending:false}).limit(1).maybeSingle(),'EXPLORATION_OUTPUT_READ_FAILED');

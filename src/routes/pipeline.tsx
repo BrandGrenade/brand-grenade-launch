@@ -22,6 +22,7 @@ import { Stage12Result, type SelectionVersion } from "@/components/Stage12Result
 import { reselectAvailability, lockedNote, retryUnavailableNote, stage13ReturnsToStage12 } from "@/lib/reselection";
 import { BrandIntelligence } from "@/components/BrandIntelligence";
 import { SMPSelection, type SMPCard } from "@/components/SMPSelection";
+import { IncumbentPanel } from "@/components/IncumbentPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -728,6 +729,10 @@ function PipelineView() {
   const saveSelectionRationaleFn = useServerFn(saveSelectionRationale);
   const reselectPropositionFn = useServerFn(reselectProposition);
   const [reselecting, setReselecting] = useState(false);
+  // The client's existing strategy, when one is under test, shown on equal footing among the Stage 12 cards.
+  const [incumbentCard, setIncumbentCard] = useState<{ smpLine: string; scores: SMPCard["scores"]; stage11Verdict?: string } | null>(null);
+  const [incumbentLoaded, setIncumbentLoaded] = useState(false);
+  const incumbentCards = useMemo<SMPCard[] | undefined>(() => incumbentCard ? [{ cardNumber: 0, smpLine: incumbentCard.smpLine, whatItOwns: "", truth: "", whatItChallenges: "", whatItMakesPossible: "", whatItRequires: "", scores: incumbentCard.scores, fieldName: "", iconicTierStatus: "", pressureTestNote: "", source: "CORE", stage11Verdict: incumbentCard.stage11Verdict }] : undefined, [incumbentCard]);
   const [selectionHistory, setSelectionHistory] = useState<SelectionVersion[]>([]);
   const saveBrandIntelligenceFn = useServerFn(saveBrandIntelligence);
   const runStage13Fn = useServerFn(runStage13);
@@ -3241,14 +3246,14 @@ function PipelineView() {
             ) : null}
             {sessionId && positionTableStages(session?.exploration_brief ? String(session.exploration_brief['mode']) : null).includes(selectedId) ? <CurrentPositionTable sessionId={sessionId} refreshKey={`${statuses["10"]}-${statuses["13"]}`} /> : null}</>}
             retryLockedNote={retryBlockNote}
-            validateNotice={session?.validate_brief && sessionId ? (
+            validateNotice={<>{sessionId && (session?.validate_brief || session?.exploration_brief) ? <IncumbentPanel sessionId={sessionId} onCard={(card) => { setIncumbentCard(card); setIncumbentLoaded(true); }} /> : null}{session?.validate_brief && sessionId ? (
               <div className="border-b px-6 py-3 sm:px-12" style={{ borderColor: "var(--color-border)", backgroundColor: "var(--color-surface-2)" }}>
                 <p className="text-body-sm font-semibold">Validate run — verdict on the current strategy only</p>
                 {VALIDATE_COMPARATOR_STAGES.includes(selectedId) && <p className="text-body-sm" style={{ color: "var(--color-text-secondary)" }}>
                   {selectedId === "12" ? "Choose the comparator to carry into Stage 13 as evidence. " : ""}{COMPARATOR_NOTE}</p>}
                 {selectedId === "13" && <div className="mt-3"><ValidateRunStatus sessionId={sessionId} onAssessment={setValidateDone} /></div>}
               </div>
-            ) : session?.exploration_brief&&sessionId?<div className="border-b border-border px-6 py-3"><p className="text-sm font-semibold">{String(session.exploration_brief['mode'])} — exploratory analysis, not an approved position</p>{selectedId==='13'&&<><ExplorationStatus sessionId={sessionId} onReady={setExplorationDone}/>{explorationDone&&!session.strategy_signoff_confirmed&&<Button className="mt-3" onClick={()=>void confirmStrategySignoff(true)}>Approve exploratory assessment</Button>}</>}</div>:null}
+            ) : session?.exploration_brief&&sessionId?<div className="border-b border-border px-6 py-3"><p className="text-sm font-semibold">{String(session.exploration_brief['mode'])} — exploratory analysis, not an approved position</p>{selectedId==='13'&&<><ExplorationStatus sessionId={sessionId} onReady={setExplorationDone}/>{explorationDone&&!session.strategy_signoff_confirmed&&<Button className="mt-3" onClick={()=>void confirmStrategySignoff(true)}>Approve exploratory assessment</Button>}</>}</div>:null}</>}
             stage={selected}
             status={selectedStatus}
             stage8KeepNames={stage8KeepNames}
@@ -3523,6 +3528,9 @@ function PipelineView() {
                     <Button variant="outline" onClick={() => setReselecting(false)}>Cancel</Button>
                   </div>
                   <SMPSelection
+                    sessionId={sessionId ?? undefined}
+                    extraCards={incumbentCards}
+                    extraCardsPending={!!(session?.validate_brief || session?.exploration_brief) && !incumbentLoaded}
                     fullSet
                     stage12Output={stage12Output ?? ""}
                     stage11Output={stage11Output ?? undefined}
@@ -3563,6 +3571,9 @@ function PipelineView() {
                 </div>
               ) : selectedId === "12" && selectedStatus === "checkpoint" && rationaleForId !== "12" ? (
                 <SMPSelection
+                    sessionId={sessionId ?? undefined}
+                    extraCards={incumbentCards}
+                    extraCardsPending={!!(session?.validate_brief || session?.exploration_brief) && !incumbentLoaded}
                   stage12Output={stage12Output ?? ""}
                   stage11Output={stage11Output ?? undefined}
                   stage10Output={stage10Output ?? undefined}
