@@ -1,6 +1,6 @@
 import { effectiveDerivation } from './validate-mode';
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
-import { BASELINE_STAGES, BASELINE_ERRORS, parseBaseline, terminalBaselineError, type BaselineStage } from './current-position-addon';
+import { BASELINE_STAGES, BASELINE_ERRORS, parseBaseline, terminalBaselineError, baselineAttemptPlan, type BaselineStage } from './current-position-addon';
 import { STAGE_10_SYSTEM_PROMPT } from './stage10-prompt';
 import { STAGE_11_SYSTEM_PROMPT } from './stage11-prompt';
 import { STAGE_13_SYSTEM_PROMPT } from './stage13-prompt';
@@ -68,7 +68,7 @@ export async function loadBaseline(jobId: string) {
 }
 
 function example(stage: BaselineStage) {
-  if(stage==='10') return '{"smp":"<exact proposition>","field_name":"Current position","fame":{"score":1,"justification":"evidence"},"truth_strength":{"score":1,"justification":"evidence"},"competitive_impossibility":{"score":1,"justification":"evidence","competitor":"named rival","competitor_claim":"claim and evidence label"},"brand_permission":{"score":1,"justification":"evidence","evidence":"source"},"clean_air":{"score":1,"justification":"evidence","occupier":"named rival","occupying_claim":"claim and evidence label"},"commercial_precedent":{"score":1,"justification":"evidence","precedents":[]}}';
+  if(stage==='10') return '{"smp":"<exact proposition>","field_name":"Current position","fame":{"score":1,"justification":"evidence"},"truth_strength":{"score":1,"justification":"evidence"},"competitive_impossibility":{"score":1,"justification":"evidence","competitor":"named rival","competitor_claim":"claim and evidence label"},"brand_permission":{"score":1,"justification":"evidence","evidence":"source"},"clean_air":{"score":1,"justification":"evidence","occupier":"named rival","occupying_claim":"claim and evidence label"},"commercial_precedent":{"score":1,"justification":"evidence","precedents":[{"brand":"<brand>","campaign":"<campaign>","year":2020}]}}\nEach precedent is an object with exactly brand, campaign and year; year is one whole number (the start year), never a range or text. Use [] when there is none.';
   if(stage==='11') return '{"smp":"<exact proposition>","field_name":"Current position","iconic_tier":false,"tests":{"T1":{"result":"HOLDS","rationale":"evidence"},"T2":{"result":"HOLDS","rationale":"evidence"},"T3":{"result":"WOBBLES","rationale":"evidence"},"T4":{"result":"HOLDS","rationale":"evidence"},"T5":{"result":"WOBBLES","rationale":"evidence","counter_line":"line","classification":"COMPETES-FOR-TERRITORY"},"T6":{"result":"WOBBLES","rationale":"evidence"},"T7":{"result":"WOBBLES","rationale":"evidence","misreading":"misreading","guard_rail":"guard rail"},"T8":{"result":"N/A","rationale":null}},"verdict":"VALIDATED — EXPOSED","fatal":[],"flags":[],"exposure_note":"note","strategic_note":null,"rewrite":null,"iconic_final":"N/A"}';
   return '{"credibility":{"product_truth_alignment":{"score":1,"justification":"evidence"},"audience_permission":{"score":1,"justification":"evidence"},"tonal_compatibility":{"score":1,"justification":"evidence"},"behavioural_capacity":{"score":1,"justification":"evidence"},"cultural_authority":{"score":1,"justification":"evidence"},"historical_consistency":{"score":1,"justification":"evidence"}},"most_vulnerable":"historical_consistency"}';
 }
@@ -107,7 +107,7 @@ export async function runBaselineJob(jobId:string, emit:(value:object)=>void) {
       if(job.completed_stages.includes(stage))continue;
       if(job.status!=='running'||job.lease_token!==lease)throw new Error('BASELINE_LEASE_LOST');
       const previous=await checked(()=>sb.from('current_position_addon_attempts').select('attempt').eq('job_id',jobId).eq('stage',stage));
-      const first=(previous ?? []).length+1;
+      const plan=baselineAttemptPlan(previous ?? []);const first=plan.next;const lastAttempt=plan.last;
       let last=''; let saved=false;
       // Re-read saved unreadable attempts first (no model call) before spending a new one.
       const unread=await checked(()=>sb.from('current_position_addon_attempts').select('id,raw_output').eq('job_id',jobId).eq('stage',stage).is('result',null).not('raw_output','is',null).order('attempt'));
@@ -118,7 +118,7 @@ export async function runBaselineJob(jobId:string, emit:(value:object)=>void) {
           emit({stage,complete:true,message:`Stage ${stage} recovered from a saved response`});saved=true;break;}catch{/* keep looking */}
       }
       if(saved)continue;
-      for(let attempt=first;attempt<=3;attempt++) {
+      for(let attempt=first;attempt<=lastAttempt;attempt++) {
         emit({stage,attempt,message:`Assessing ${subjectBrand} current position — Stage ${stage}`});
         const record=await checked(()=>sb.from('current_position_addon_attempts').insert({job_id:jobId,stage,attempt}).select('id').single());
         if(!record)throw new Error(`${BASELINE_ERRORS.save}: attempt record was not returned`);
@@ -139,7 +139,7 @@ export async function runBaselineJob(jobId:string, emit:(value:object)=>void) {
           await checked(()=>sb.from('current_position_addon_attempts').update({raw_output:raw,error_code:BASELINE_ERRORS.validation,error_message:last}).eq('id',record.id));
           if(terminalBaselineError(last)||/BASELINE_STRUCTURED_SAVE_FAILED/.test(last))throw e;
           if(!/JSON|Baseline proposition|Named |Zod|invalid|Required|score|justification|expected|incomplete|max_tokens|429|50[0234]|timeout|network/i.test(last))throw e;
-          if(attempt<3)await new Promise(r=>setTimeout(r,5000*attempt));
+          if(attempt<lastAttempt)await new Promise(r=>setTimeout(r,5000*attempt));
         }
       }
       if(!saved)throw new Error(`${BASELINE_ERRORS.validation}: Stage ${stage}: ${last||'attempt budget exhausted'}`);

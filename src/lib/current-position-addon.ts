@@ -48,6 +48,12 @@ export function terminalBaselineError(message: string) {
   return /\b40[123]\b|credit|payment|required consent|denied|refusal|refused/i.test(message);
 }
 
+/** Each time a person restarts a stopped assessment it gets three fresh tries, numbered on from the saved history; earlier attempts (out of credit, unreadable answers) are kept but never block the restart. */
+export function baselineAttemptPlan(previous: { attempt: number }[], budget = 3) {
+  const next = previous.reduce((m, a) => Math.max(m, Number(a.attempt) || 0), 0) + 1;
+  return { next, last: next + budget - 1 };
+}
+
 export function baselineAtVersion(jobs: Record<string, unknown>[], version: number) {
   return jobs.filter(j => j.status === 'complete' && typeof j.published_version === 'number' && j.published_version <= version)
     .sort((a,b) => Number(b.published_version)-Number(a.published_version))[0] ?? null;
