@@ -55,6 +55,8 @@ export function validateVerdict(input: ValidateInputs): { verdict: VerdictCode; 
     if (s10.data.competitive_impossibility.score < 6) reasons.push({code:'floor breached: Competitive Impossibility, no fatal crack',evidence:{floor:6,score:s10.data.competitive_impossibility.score,assessment:s10.data.competitive_impossibility,stage11_results:s11.data.tests,stage11_verdict:s11.data.verdict}});
     return {verdict:'REFRESH',reasons};
   }
+  // Minimum standards met but a core pressure test cracks: Replace, the same rule as the existing-strategy contender.
+  if (fatal.length) return {verdict:'REPLACE', reasons:[{code:'FATAL_T1_T4_CRACK',evidence:fatal.map(k=>({test:k,...s11.data.tests[k]}))}]};
   const gap = input.bestAlternativeComposite === null ? null : input.bestAlternativeComposite - s10.data.composite;
   if (floorsPass && gap !== null && gap >= COMPOSITE_GAP_POINTS) reasons.push({code:'COMPOSITE_GAP_AT_LEAST_10_OF_90', evidence:{baseline:s10.data.composite,best:input.bestAlternativeComposite,gap}});
   if (floorsPass && ['VALIDATED WITH STRATEGIC NOTE','VALIDATED — EXPOSED'].includes(s11.data.verdict)) reasons.push({code:'STAGE11_STRATEGIC_NOTE_OR_EXPOSED', evidence:{verdict:s11.data.verdict,note:s11.data.strategic_note,exposure:s11.data.exposure_note}});

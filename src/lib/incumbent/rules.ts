@@ -47,7 +47,7 @@ export function declaredEnactment(market: string, declarations: { market: string
 }
 
 // ── Execution rating (per market) ──────────────────────────────────────────
-export type MarketItem = { id: string; market: string; channel: string; published_on: string; url: string; retrieved_on: string; element: string; stance: 'supports' | 'contradicts' };
+export type MarketItem = { id: string; market: string; channel: string; published_on: string; url: string; retrieved_on: string; element: string; stance: 'supports' | 'contradicts' | 'not_assessed' };
 export type SearchLogEntry = { market: string; channel: string; searched_on: string; query: string; items_found: number; completed: boolean; period_months: number };
 export type CheckFinding = { check: string; result: 'pass' | 'fail' | 'not_assessable'; finding: string; item_ids: string[] };
 export type ExecutionRating = 'Strong' | 'Inconsistent' | 'Weak' | 'Not visible in market' | 'Insufficient evidence';
@@ -78,6 +78,7 @@ export function executionRating(a: { market: string; log: SearchLogEntry[]; item
     basis = complete ? 'Search completed across every required channel and the full period; no items found.' : 'No items found, but the search was not completed across every required channel and the full period.';
   } else if (!meetsSpread) { rating = 'Insufficient evidence'; basis = `Items found are below the minimum spread (${MIN_ITEMS_PER_MARKET} items, ${MIN_CHANNELS_PER_MARKET} channels, ${MIN_SPREAD_MONTHS} months).`; }
   else if (!complete) { rating = 'Insufficient evidence'; basis = 'The search was not completed across every required channel and the full period.'; }
+  else if (items.some((i) => i.stance === 'not_assessed')) { rating = 'Insufficient evidence'; basis = 'Some items have not yet been read against the confirmed strategy.'; }
   else if (!assessed.length) { rating = 'Insufficient evidence'; basis = 'The consistency checks have not been applied to the items.'; }
   else if (!failed.length) { rating = 'Strong'; basis = 'Every applicable consistency check passes across the observed channels.'; }
   else {
@@ -189,19 +190,32 @@ export function executionFixFirst(markets: { market: string; verdict: Verdict }[
 
 // ── Which proposition goes to brand fit ────────────────────────────────────
 export const CREATIVE_DIRECTION: Partial<Record<Verdict, string>> = { Keep: 'Express the existing strategy', 'Re-enact': 'Improve how the existing strategy is expressed', Reactivate: 'Activate the existing strategy', Refresh: 'Express the refreshed strategy', Replace: 'Express the replacement' };
-export type Handover = { blocked: true; reason: string } | { blocked: false; source: 'incumbent' | 'bg_proposition'; proposition: string; verdict: Verdict; creative_direction: string; choice_reason: string | null };
-export function handover(a: { verdict: Verdict; incumbent: string; approvedBgProposition?: string | null; explicitChoice?: { source: 'incumbent' | 'bg_proposition'; proposition: string; reason: string; direction: string } | null }): Handover {
-  if (a.verdict === 'Insufficient evidence' || a.verdict === EXECUTION_NOT_ASSESSED) {
+export type Handover = { blocked: true; reason: string } | { blocked: false; source: 'incumbent' | 'bg_proposition'; proposition: string; field_name?: string | null; verdict: Verdict | 'Markets differ'; creative_direction: string; choice_reason: string | null };
+/** One verdict governs the handover only when every market has the same decided verdict; otherwise the reviewer chooses. */
+export function governingVerdict(decided: Verdict[]): Verdict | null { const u = [...new Set(decided)]; return u.length === 1 ? u[0]! : null; }
+/** Which proposition goes to brand fit (Stage 13). The blind pick plays no part: it is kept only as a recorded finding. */
+export function handover(a: { verdict: Verdict | null; incumbent: string; approvedBgProposition?: string | null; approvedBgFieldName?: string | null; explicitChoice?: { source: 'incumbent' | 'bg_proposition'; proposition: string; reason: string; direction: string } | null }): Handover {
+  if (a.verdict === null || a.verdict === 'Insufficient evidence' || a.verdict === EXECUTION_NOT_ASSESSED) {
     const c = a.explicitChoice;
-    if (!c || !c.reason.trim() || !c.proposition.trim()) return { blocked: true, reason: 'The reviewer must choose which proposition proceeds, with a reason.' };
-    return { blocked: false, source: c.source, proposition: c.source === 'incumbent' ? a.incumbent : c.proposition, verdict: a.verdict, creative_direction: c.direction.trim() || 'As chosen', choice_reason: c.reason.trim() };
+    if (!c || !c.reason.trim() || !c.proposition.trim()) return { blocked: true, reason: a.verdict === null ? 'The markets have different verdicts, so the reviewer must choose which proposition proceeds, with a reason.' : 'The reviewer must choose which proposition proceeds, with a reason.' };
+    return { blocked: false, source: c.source, proposition: c.source === 'incumbent' ? a.incumbent : c.proposition, field_name: c.source === 'incumbent' ? null : a.approvedBgFieldName ?? null, verdict: a.verdict ?? 'Markets differ', creative_direction: c.direction.trim() || 'As chosen', choice_reason: c.reason.trim() };
   }
   if (a.verdict === 'Replace') {
     // The highest-scoring BG proposition never proceeds by default.
     if (!a.approvedBgProposition?.trim()) return { blocked: true, reason: 'The reviewer must approve which BG proposition replaces the existing strategy.' };
-    return { blocked: false, source: 'bg_proposition', proposition: a.approvedBgProposition, verdict: a.verdict, creative_direction: CREATIVE_DIRECTION.Replace!, choice_reason: null };
+    return { blocked: false, source: 'bg_proposition', proposition: a.approvedBgProposition, field_name: a.approvedBgFieldName ?? null, verdict: a.verdict, creative_direction: CREATIVE_DIRECTION.Replace!, choice_reason: null };
   }
   return { blocked: false, source: 'incumbent', proposition: a.incumbent, verdict: a.verdict, creative_direction: CREATIVE_DIRECTION[a.verdict]!, choice_reason: null };
+}
+/** Stage 13 runs on the proposition the recorded verdict decision set, never on the blind pick. */
+export function stage13Proposition(a: { hasIncumbent: boolean; selectedSmp: string; selectionConfirmedAt: string | null; decision: { selection_confirmed_at?: string | null; proceeding?: { blocked?: boolean; proposition?: string } } | null }): string {
+  if (!a.hasIncumbent) return a.selectedSmp;
+  const d = a.decision;
+  const same = !!d?.selection_confirmed_at && !!a.selectionConfirmedAt && new Date(d.selection_confirmed_at).getTime() === new Date(a.selectionConfirmedAt).getTime();
+  if (!d || !same) throw new Error('INCUMBENT_VERDICT_DECISION_REQUIRED: record the verdict decision before Stage 13.');
+  if (d.proceeding?.blocked || !d.proceeding?.proposition?.trim()) throw new Error('INCUMBENT_PROPOSITION_NOT_CHOSEN: choose which proposition goes forward, with a reason, before Stage 13.');
+  if (d.proceeding.proposition.trim() !== a.selectedSmp.trim()) throw new Error('INCUMBENT_HANDOVER_MISMATCH: Stage 13 must run on the proposition the verdict decision set.');
+  return d.proceeding.proposition.trim();
 }
 
 // ── Blind selection: format only ───────────────────────────────────────────

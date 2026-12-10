@@ -124,6 +124,9 @@ export async function rescoreLockedSmp(
   sessionId: string,
   force = false,
 ): Promise<RescoreResult> {
+  // A client's existing strategy keeps its own saved assessment (the current-position record); it is never re-scored here.
+  const { isIncumbentSelected } = await import("./incumbent/stage-gate.server");
+  if (await isIncumbentSelected(sessionId)) return { status: "skipped" };
   const { data: session, error } = await supabaseAdmin
     .from("sessions")
     .select(

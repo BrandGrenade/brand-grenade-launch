@@ -20,7 +20,8 @@ export const runStage13b = createServerFn({ method: "POST" })
     await assertStageOutput(data.sessionId, 13, "Stage 13B");
     {
       const { data: mode } = await supabaseAdmin.from("sessions").select("run_mode").eq("id", data.sessionId).single();
-      if ((mode as { run_mode?: string } | null)?.run_mode === "diagnostic") {
+      const { creativeContinuation } = await import("./incumbent/stage-gate.server");
+      if ((mode as { run_mode?: string } | null)?.run_mode === "diagnostic" && !(await creativeContinuation(data.sessionId))) {
         throw new Error("This is a diagnostic run: it stops after Stage 13. Start a new full run from it to continue.");
       }
     }

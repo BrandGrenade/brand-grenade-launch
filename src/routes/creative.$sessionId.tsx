@@ -6,7 +6,7 @@
 // This file owns only the header, the background input, and the step nav.
 
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { TopNav } from "@/components/TopNav";
 import { supabase } from "@/integrations/supabase/client";
 import { LENS_COUNT } from "@/lib/stimulus/lenses";
@@ -54,7 +54,11 @@ export type CreativeSession = {
 
 /** Every leaf step loads the session itself — one small read, no shared state. */
 export function useCreativeSession(sessionId: string) {
-  const [session, setSession] = useState<CreativeSession | null>(null);
+  const [sessionRaw, setSession] = useState<CreativeSession | null>(null);
+  // A run an Admin has continued to creative follows the full path from Stage 13B on; every other run is unchanged.
+  const [creativeContinued, setCreativeContinued] = useState(false);
+  useEffect(() => { const id = sessionId; if (!id) return; let live = true; void supabase.rpc("bg_creative_continued", { _session: id }).then(({ data }) => { if (live) setCreativeContinued(data === true); }); return () => { live = false; }; }, [sessionId, sessionRaw?.id]);
+  const session = useMemo(() => (sessionRaw && creativeContinued ? { ...sessionRaw, run_mode: "full", creative_continued: true } : sessionRaw), [sessionRaw, creativeContinued]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

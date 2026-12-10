@@ -289,7 +289,22 @@ async function prepareCall(
   if (args.sessionId) {
     const {data:r,error} = await supabaseAdmin.from('sessions').select('exploration_brief,checkpoint_a_confirmed,checkpoint_b_confirmed,checkpoint_c_confirmed').eq('id',args.sessionId).maybeSingle();
     if (error) throw new Error(`Mode framing unavailable: ${error.message}`);
-    if (r?.exploration_brief) {
+    // Creative stages (13B onwards) on a run an Admin continued to creative: the saved conditions, risks and
+    // fix-first items go in as mandatory constraints, and Stage 15 gains the added check. Runs without a continuation are untouched.
+    const stageKey = String(args.modeStage ?? args.stageNumber ?? '');
+    const creativeStage = /^13B$/i.test(stageKey) || (/^\d+[A-Z]?$/i.test(stageKey) && Number.parseInt(stageKey, 10) >= 14);
+    let continued = false;
+    if (creativeStage) {
+      const { creativeContinuation } = await import('./incumbent/stage-gate.server');
+      const c = await creativeContinuation(args.sessionId);
+      const g = c?.['guardrails'] as import('./incumbent/mode-sections').Guardrails | undefined;
+      if (c && g) {
+        continued = true;
+        const { guardrailsBlock, guardrailCheckInstruction } = await import('./incumbent/mode-sections');
+        effectiveUserMessage += guardrailsBlock(g) + (/^15$/.test(stageKey) ? guardrailCheckInstruction(g) : '');
+      }
+    }
+    if (r?.exploration_brief && !continued) {
       const {modeFraming,requireExplorationDecisions} = await import('./exploration/modes');
       const modeStage = args.modeStage ?? args.stageNumber;
       if(modeStage)requireExplorationDecisions(modeStage,{A:r.checkpoint_a_confirmed===true,B:r.checkpoint_b_confirmed===true,C:r.checkpoint_c_confirmed===true});

@@ -70,6 +70,9 @@ export const runStage13 = createServerFn({ method: "POST" })
     if (error || !session) throw new Error(`Session not found: ${error?.message ?? "no row"}`);
     if (!session.selected_smp) throw new Error("Selected SMP missing — Stage 12 must be confirmed");
     const selectedSmp = session.selected_smp;
+    // Runs testing an existing strategy: Stage 13 runs on the proposition the verdict decision set, never on the blind pick.
+    const { requireVerdictDecisionBeforeStage13 } = await import("./incumbent/stage-gate.server");
+    const handoverNote = session.stage_13_output ? null : await requireVerdictDecisionBeforeStage13(data.sessionId, selectedSmp, session.checkpoint_c_confirmed_at);
     if (!session.brand_intelligence) throw new Error("Brand Intelligence not supplied");
     if (session.stage_13_output) {
       yield { delta: session.stage_13_output };
@@ -97,7 +100,7 @@ export const runStage13 = createServerFn({ method: "POST" })
           category: session.category,
           selectedSMP: session.selected_smp,
           selectedSMPFieldName: session.selected_smp_field_name ?? "",
-          stage12Output: session.selection_rationale ? selectionRationaleText(session.selected_smp, session.selection_rationale as Record<string, string>) : "",
+          stage12Output: handoverNote ?? (session.selection_rationale ? selectionRationaleText(session.selected_smp, session.selection_rationale as Record<string, string>) : ""),
           stage10Output: "",
           stage11Output: "",
           cmm: "",

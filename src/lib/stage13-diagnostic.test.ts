@@ -29,6 +29,8 @@ vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth:
 vi.mock("./auth-helpers.server", () => ({ assertSessionAccess: vi.fn() }));
 vi.mock("./pipeline-integrity", () => ({ assertUpstreamStageOutput: vi.fn() }));
 vi.mock("./checkpoint-gate", () => ({ requireConfirmedSelection: vi.fn() }));
+const gate = vi.hoisted(() => ({ note: null as string | null, error: null as string | null }));
+vi.mock("./incumbent/stage-gate.server", () => ({ requireVerdictDecisionBeforeStage13: vi.fn(async () => { if (gate.error) throw new Error(gate.error); return gate.note; }) }));
 vi.mock("./claude.server", () => ({ streamClaude: async function* (args: Record<string, unknown>) { state.calls.push(args); yield state.response; } }));
 vi.mock("./output-banned-word-gate", () => ({ findBannedWordHits: () => [], generateWithBannedWordGate: async (args: { generate: (attempt: number) => Promise<string> }) => ({ output: await args.generate(1) }) }));
 import { runStage13 } from "./stage13.functions";
@@ -40,6 +42,7 @@ const invoke = async () => {
   for await (const event of handler({ data: { sessionId: "00000000-0000-4000-8000-000000000001" }, context: { userId: "signed-in-user" } })) void event;
 };
 beforeEach(() => {
+  gate.note = null; gate.error = null;
   const fixture = diagnosticFixture();
   state.session = { ...fixture, brief_type: "deal", run_mode: "diagnostic", stage_13_output: null, brand_intelligence: { truth: "Evidence" }, current_proposition: "Existing position", current_proposition_source: "Client brief", current_proposition_date: "2026-10-17" };
   state.response = `Existing Stage 13 written answer\n<<<STRUCTURED_JSON\n${JSON.stringify(fixture.stage_13_structured)}\n>>>`;
@@ -90,5 +93,16 @@ describe("B1 Stage 13 completion", () => {
     await invoke();
     expect(state.calls[0].userMessage).not.toContain("CURRENT POSITION");
     expect(state.updates[1].stage_13_structured).not.toHaveProperty("current_position");
+  });
+  it("a run testing an existing strategy refuses Stage 13 before the verdict decision, without a model call", async () => {
+    gate.error = "INCUMBENT_VERDICT_DECISION_REQUIRED: record the verdict decision before Stage 13.";
+    await expect(invoke()).rejects.toThrow("INCUMBENT_VERDICT_DECISION_REQUIRED");
+    expect(state.calls).toHaveLength(0);
+    expect(state.updates).toHaveLength(0);
+  });
+  it("Stage 13 is told the proposition came from the verdict decision, not the blind selection rationale", async () => {
+    gate.note = "PROPOSITION SET BY THE RECORDED VERDICT DECISION\nAssess exactly this wording";
+    await invoke();
+    expect(String(state.calls[0]?.["userMessage"])).toContain("PROPOSITION SET BY THE RECORDED VERDICT DECISION");
   });
 });

@@ -31,7 +31,9 @@ export const PIPELINE_STAGES: PipelineStage[] = [
 ];
 
 // Stage keys and display numbers are identifiers, never numeric operands.
-export function modeEndsAt13(row: { run_mode?: string | null; exploration_brief?: unknown; validate_brief?: unknown }) {
+export function modeEndsAt13(row: { run_mode?: string | null; exploration_brief?: unknown; validate_brief?: unknown; creative_continued?: boolean }) {
+  // Continue to creative (Admin, never automatic) takes a Validate, Headroom or Turnaround run past Stage 13 under a new version.
+  if (row.creative_continued === true) return false;
   return row.run_mode === "diagnostic" || !!row.exploration_brief || !!row.validate_brief;
 }
 

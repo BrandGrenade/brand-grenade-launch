@@ -649,6 +649,7 @@ interface SessionData {
   strategy_signoff_stop?: boolean | null;
   retry_status: string | null;
   locked_at?: string | null;
+  creative_continued?: boolean;
   lock_reason?: string | null;
 }
 
@@ -745,7 +746,11 @@ function PipelineView() {
   const resetStageFn = useServerFn(resetStage);
   const resetStageCascadeFn = useServerFn(resetStageCascade);
 
-  const [session, setSession] = useState<SessionData | null>(null);
+  const [sessionRaw, setSession] = useState<SessionData | null>(null);
+  // A run an Admin has continued to creative follows the full path from Stage 13B on; every other run is unchanged.
+  const [creativeContinued, setCreativeContinued] = useState(false);
+  useEffect(() => { const id = sessionId; if (!id) return; let live = true; void supabase.rpc("bg_creative_continued", { _session: id }).then(({ data }) => { if (live) setCreativeContinued(data === true); }); return () => { live = false; }; }, [sessionId, sessionRaw?.id]);
+  const session = useMemo(() => (sessionRaw && creativeContinued ? { ...sessionRaw, run_mode: "full", creative_continued: true } : sessionRaw), [sessionRaw, creativeContinued]);
   const [stage1Output, setStage1Output] = useState<string | null>(null);
   const [stage1bOutput, setStage1bOutput] = useState<string | null>(null);
   const [stage1Error, setStage1Error] = useState<string | null>(null);
@@ -3246,7 +3251,7 @@ function PipelineView() {
             ) : null}
             {sessionId && positionTableStages(session?.exploration_brief ? String(session.exploration_brief['mode']) : null).includes(selectedId) ? <CurrentPositionTable sessionId={sessionId} refreshKey={`${statuses["10"]}-${statuses["13"]}`} /> : null}</>}
             retryLockedNote={retryBlockNote}
-            validateNotice={<>{sessionId && (session?.validate_brief || session?.exploration_brief) ? <IncumbentPanel sessionId={sessionId} onCard={(card) => { setIncumbentCard(card); setIncumbentLoaded(true); }} /> : null}{session?.validate_brief && sessionId ? (
+            validateNotice={<>{sessionId && (session?.validate_brief || session?.exploration_brief) ? <IncumbentPanel sessionId={sessionId} onCard={(card, pending) => { setIncumbentCard(card); setIncumbentLoaded(!pending); }} onContinued={() => setCreativeContinued(true)} /> : null}{session?.validate_brief && sessionId ? (
               <div className="border-b px-6 py-3 sm:px-12" style={{ borderColor: "var(--color-border)", backgroundColor: "var(--color-surface-2)" }}>
                 <p className="text-body-sm font-semibold">Validate run — verdict on the current strategy only</p>
                 {VALIDATE_COMPARATOR_STAGES.includes(selectedId) && <p className="text-body-sm" style={{ color: "var(--color-text-secondary)" }}>

@@ -61,7 +61,8 @@ export async function assembleNewRunAssessment(jobId:string){
   if(se||!session)throw new Error('VALIDATE_SOURCE_READ_FAILED');
   const brief=ValidateBriefSchema.parse(session.validate_brief);
   const version=await currentVersion(sb,job.session_id);
-  const outputs=assembleValidateOutputs({runId:job.session_id,version,brief,entryPath:'new',session:session as Row,original:await originalOf(sb,session as Row),job:{proposition:job.proposition,results:job.results as Row,source_manifest:job.source_manifest as Row}});
+  // A confirmed existing strategy becomes the run's current proposition; the assessment always concerns the assessed wording.
+  const outputs=assembleValidateOutputs({runId:job.session_id,version,brief:{...brief,currentProposition:job.proposition},entryPath:'new',session:session as Row,original:await originalOf(sb,session as Row),job:{proposition:job.proposition,results:job.results as Row,source_manifest:job.source_manifest as Row}});
   const {data:id,error:ae}=await sb.rpc('bg_append_validate_assessment_v2',{_session:job.session_id,_version:version,_actor:job.actor_id,_baseline:job.id,_brand:String((job.source_manifest as Row).subject_brand),_brief:session.validate_brief as never,_outputs:outputs as never,_entry:'new'});
   if(ae)throw new Error(`VALIDATE_ASSESSMENT_SAVE_FAILED: ${ae.message}`);
   return {id,version};

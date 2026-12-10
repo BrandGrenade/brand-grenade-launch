@@ -48,7 +48,7 @@ type Row = Record<string, unknown>;
 
 /** Diagnostic runs stop after Stage 13; full runs cover all 22 stages. */
 export function stagesOnPath(session: Row): number {
-  return session.run_mode === "diagnostic" ? 13 : NUMBERED_STAGE_COLUMNS.length;
+  return session.run_mode === "diagnostic" && session["creative_continued"] !== true ? 13 : NUMBERED_STAGE_COLUMNS.length;
 }
 
 /**

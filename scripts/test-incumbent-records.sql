@@ -82,21 +82,9 @@ BEGIN
  rejected := false; BEGIN PERFORM public.bg_incumbent_decide(run_id, jsonb_set(decision, '{markets,0,decided}', '"Replace"')); EXCEPTION WHEN raise_exception THEN rejected := true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'Override without a reason accepted'; END IF;
 
- -- Continue to creative: needs a verdict decision, and an Admin.
- PERFORM set_config('request.jwt.claim.sub', admin_id::text, true);
- rejected := false; BEGIN PERFORM public.bg_incumbent_continue_to_creative(run_id, NULL); EXCEPTION WHEN raise_exception THEN rejected := true; END;
- IF NOT rejected THEN RAISE EXCEPTION 'Continue to creative allowed before the verdict decision'; END IF;
- PERFORM set_config('request.jwt.claim.sub', owner_id::text, true);
+ -- The verdict decision records the blind-pick finding. (Handover, the Stage 13 gate and continue to creative: scripts/test-incumbent-followup.sql.)
  did := public.bg_incumbent_decide(run_id, decision);
  IF NOT EXISTS (SELECT 1 FROM public.incumbent_decisions WHERE id = did AND payload->>'decided_by' = owner_id::text AND (payload->>'blind_pick_differs_from_proceeding')::boolean) THEN RAISE EXCEPTION 'Verdict decision not recorded with its blind-pick finding'; END IF;
- PERFORM set_config('request.jwt.claim.sub', outsider::text, true);
- rejected := false; BEGIN PERFORM public.bg_incumbent_continue_to_creative(run_id, NULL); EXCEPTION WHEN insufficient_privilege THEN rejected := true; END;
- IF NOT rejected THEN RAISE EXCEPTION 'Non-admin continued to creative'; END IF;
- PERFORM set_config('request.jwt.claim.sub', admin_id::text, true);
- did := public.bg_incumbent_continue_to_creative(run_id, 'Client asked for creative');
- did2 := public.bg_incumbent_continue_to_creative(run_id, 'Again');
- IF did IS DISTINCT FROM did2 THEN RAISE EXCEPTION 'Continue to creative recorded twice'; END IF;
- PERFORM set_config('request.jwt.claim.sub', owner_id::text, true);
 
  -- Retention: at lock the document goes; the confirmed statement, citation and decisions stay.
  UPDATE public.sessions SET stage_13_output = 'Saved verdict', stage_status = 'complete:13', strategy_signoff_confirmed = true WHERE id = run_id;
@@ -107,5 +95,5 @@ BEGIN
  IF n <> 2 THEN RAISE EXCEPTION 'Research items not kept after lock'; END IF;
  rejected := false; BEGIN PERFORM public.bg_incumbent_decide(run_id, decision); EXCEPTION WHEN raise_exception THEN rejected := true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'Verdict decision changed on a locked run'; END IF;
- RAISE EXCEPTION 'INCUMBENT_RECORDS_TEST_PASSED: level and word-for-word confirmation with who/when, immutable record, binding, recorded random card order, manual and pack items, blind pick -> reveal -> decision order, brand fit before decision, override reason, Admin-only continue to creative, deletion at lock with kept record.';
+ RAISE EXCEPTION 'INCUMBENT_RECORDS_TEST_PASSED: level and word-for-word confirmation with who/when, immutable record, binding, recorded random card order, manual and pack items, blind pick -> reveal -> decision order, brand fit before decision, override reason, deletion at lock with kept record.';
 END $$;

@@ -456,6 +456,34 @@
       "when": 1796866264298,
       "tag": "0064_incumbent_brand_fit_before_decision",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796869931447,
+      "tag": "0065_incumbent_handover_assessment_extraction_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796869984737,
+      "tag": "0066_incumbent_handover_keeps_confirmed_checkpoint",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796870536381,
+      "tag": "0067_incumbent_continue_to_creative",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796871353202,
+      "tag": "0068_incumbent_bind_validate_statement_fixed",
+      "breakpoints": true
     }
   ]
 }

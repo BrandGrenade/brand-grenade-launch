@@ -751,7 +751,11 @@ function resolveResumeStage(s: SessionRow | null): string {
 function DetonationPage() {
   const { session: sessionId, panel, stage: stageParam } = Route.useSearch();
   const { user, isAuthReady } = useAuth();
-  const [session, setSession] = useState<SessionRow | null>(null);
+  const [sessionRaw, setSession] = useState<SessionRow | null>(null);
+  // A run an Admin has continued to creative follows the full path from Stage 13B on; every other run is unchanged.
+  const [creativeContinued, setCreativeContinued] = useState(false);
+  useEffect(() => { const id = sessionId; if (!id) return; let live = true; void supabase.rpc("bg_creative_continued", { _session: id }).then(({ data }) => { if (live) setCreativeContinued(data === true); }); return () => { live = false; }; }, [sessionId, sessionRaw?.id]);
+  const session = useMemo(() => (sessionRaw && creativeContinued ? { ...sessionRaw, run_mode: "full", creative_continued: true } : sessionRaw), [sessionRaw, creativeContinued]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // ?panel=creative deep-links straight into Stage 21, where the Creative

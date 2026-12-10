@@ -1290,6 +1290,48 @@ export type Database = {
           },
         ]
       }
+      incumbent_item_stances: {
+        Row: {
+          created_at: string
+          created_by: string
+          element: string
+          id: string
+          item_ref: string
+          record_id: string
+          set_by: string
+          stance: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string
+          element: string
+          id?: string
+          item_ref: string
+          record_id: string
+          set_by: string
+          stance: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          element?: string
+          id?: string
+          item_ref?: string
+          record_id?: string
+          set_by?: string
+          stance?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "incumbent_item_stances_record_id_fkey"
+            columns: ["record_id"]
+            isOneToOne: false
+            referencedRelation: "incumbent_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       incumbent_market_items: {
         Row: {
           channel: string
@@ -1298,14 +1340,20 @@ export type Database = {
           created_by: string
           element: string
           evidence_type: string | null
+          feeds: string | null
+          heading: string | null
           id: string
           label: string
+          limitations: string | null
           market: string
           origin: string
+          period_covered: string | null
           published_on: string
+          published_text: string | null
           record_id: string
           ref: string
           retrieved_on: string
+          source: string | null
           stance: string
           url: string
         }
@@ -1317,14 +1365,20 @@ export type Database = {
           created_by?: string
           element: string
           evidence_type?: string | null
+          feeds?: string | null
+          heading?: string | null
           id?: string
           label: string
+          limitations?: string | null
           market: string
           origin?: string
+          period_covered?: string | null
           published_on: string
+          published_text?: string | null
           record_id: string
           ref: string
           retrieved_on: string
+          source?: string | null
           stance: string
           url: string
         }
@@ -1335,14 +1389,20 @@ export type Database = {
           created_by?: string
           element?: string
           evidence_type?: string | null
+          feeds?: string | null
+          heading?: string | null
           id?: string
           label?: string
+          limitations?: string | null
           market?: string
           origin?: string
+          period_covered?: string | null
           published_on?: string
+          published_text?: string | null
           record_id?: string
           ref?: string
           retrieved_on?: string
+          source?: string | null
           stance?: string
           url?: string
         }
@@ -4405,6 +4465,7 @@ export type Database = {
         Args: { p_output: string; p_rationale: Json; p_session_id: string }
         Returns: string
       }
+      bg_creative_continued: { Args: { _session: string }; Returns: boolean }
       bg_diagnostic_complete: { Args: { n: Json }; Returns: boolean }
       bg_effective_derivation: {
         Args: { _date: string; _label: string; _quote: string; _source: string }
@@ -4459,8 +4520,23 @@ export type Database = {
         Args: { p_note: string; p_session_id: string }
         Returns: string
       }
+      bg_incumbent_continue_to_creative_v2: {
+        Args: {
+          _acknowledged: boolean
+          _actor: string
+          _guardrails: Json
+          _note: string
+          _session: string
+          _warning: string
+        }
+        Returns: string
+      }
       bg_incumbent_decide: {
         Args: { p_decision: Json; p_session_id: string }
+        Returns: string
+      }
+      bg_incumbent_queue_assessment: {
+        Args: { _actor: string; _manifest: Json; _session: string }
         Returns: string
       }
       bg_incumbent_reveal: { Args: { p_session_id: string }; Returns: Json }

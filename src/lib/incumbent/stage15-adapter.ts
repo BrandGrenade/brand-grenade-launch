@@ -26,10 +26,10 @@ export function checksCoverage() {
 const DRIFT_RULE = STAGE_15_SYSTEM_PROMPT.slice(STAGE_15_SYSTEM_PROMPT.indexOf('DRIFT vs PRODUCTIVE EVOLUTION'), STAGE_15_SYSTEM_PROMPT.indexOf('PRODUCTIVE EVOLUTION —') + 160).split('\n').slice(0, 3).join('\n');
 
 export function buildAdapterSystem(): string {
-  return `You apply existing audit check definitions to public in-market items for one market, against the brand owner's confirmed strategy statement. Do not judge whether the strategy is good. Do not reword the strategy. Judge only whether the items express it consistently.\n\nCHECK DEFINITIONS (unchanged):\n${PUBLIC_ITEM_CHECKS.filter((c) => c.assessable).map((c) => `${c.n}. ${c.definition}\n   Applied here as: ${c.mapping}.`).join('\n')}\n\n${DRIFT_RULE}\n\nReturn ONLY JSON: {"checks":[{"n":1,"result":"pass|fail","finding":"one sentence","item_ids":["..."]}]}. One entry per check listed. A "fail" must name the items it rests on. Use only the item ids supplied.`;
+  return `You apply existing audit check definitions to public in-market items for one market, against the brand owner's confirmed strategy statement. Do not judge whether the strategy is good. Do not reword the strategy. Judge only whether the items express it consistently.\n\nCHECK DEFINITIONS (unchanged):\n${PUBLIC_ITEM_CHECKS.filter((c) => c.assessable).map((c) => `${c.n}. ${c.definition}\n   Applied here as: ${c.mapping}.`).join('\n')}\n\n${DRIFT_RULE}\n\nReturn ONLY JSON: {"checks":[{"n":1,"result":"pass|fail","finding":"one sentence","item_ids":["..."]}]}. One entry per check listed. A "fail" must name the items it rests on. Use only the item ids supplied.\n\nAlso add "items":[{"id":"<item id>","element":"proposition|territory|positioning statement","stance":"supports|contradicts"}] with one entry for EVERY item supplied: which element of the confirmed strategy the item relates to, and whether it supports or contradicts it. This reading is yours; the research pack never states it.`;
 }
 export function buildAdapterMessage(a: { statement: string; market: string; items: MarketItem[] }): string {
-  return `CONFIRMED STRATEGY STATEMENT (as written):\n${a.statement}\n\nMARKET: ${a.market}\n\nPUBLIC ITEMS:\n${a.items.map((i) => `- id ${i.id} | ${i.channel} | published ${i.published_on.slice(0, 10)} | ${i.url} | ${i.stance} "${i.element}"${'claim' in i ? ` | ${(i as { claim?: string }).claim ?? ''}` : ''}`).join('\n')}`;
+  return `CONFIRMED STRATEGY STATEMENT (as written):\n${a.statement}\n\nMARKET: ${a.market}\n\nPUBLIC ITEMS:\n${a.items.map((i) => `- id ${i.id} | ${i.channel} | published ${i.published_on.slice(0, 10)} | ${i.url} | ${i.stance === 'not_assessed' ? 'not yet read against the strategy' : `${i.stance} "${i.element}"`}${'claim' in i ? ` | ${(i as { claim?: string }).claim ?? ''}` : ''}`).join('\n')}`;
 }
 const Result = z.object({ checks: z.array(z.object({ n: z.number().int(), result: z.enum(['pass', 'fail']), finding: z.string().min(1), item_ids: z.array(z.string()) })) });
 /** Every check comes back: assessed ones from the model, the rest as not_assessable. Unknown item ids are refused. */
@@ -47,4 +47,17 @@ export function parseAdapterResult(raw: string, items: MarketItem[]): CheckFindi
     if (r.result === 'fail' && !r.item_ids.length) throw new Error(`INCUMBENT_ADAPTER_FINDING_WITHOUT_ITEMS: ${name}`);
     return { check: name, result: r.result, finding: r.finding, item_ids: r.item_ids };
   });
+}
+
+const Readings = z.object({ items: z.array(z.object({ id: z.string(), element: z.string().trim().min(1), stance: z.enum(['supports', 'contradicts']) })).default([]) });
+/** The adapter's own reading of each item against the confirmed strategy. Every supplied item must be read; unknown ids are refused. */
+export function parseAdapterReadings(raw: string, items: MarketItem[]): { id: string; element: string; stance: 'supports' | 'contradicts' }[] {
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('INCUMBENT_ADAPTER_UNREADABLE');
+  const parsed = Readings.parse(JSON.parse(m[0]));
+  const ids = new Set(items.map((i) => i.id));
+  if (parsed.items.some((x) => !ids.has(x.id))) throw new Error('INCUMBENT_ADAPTER_UNKNOWN_ITEM: item readings');
+  const missing = items.filter((i) => !parsed.items.some((x) => x.id === i.id)).map((i) => i.id);
+  if (missing.length) throw new Error(`INCUMBENT_ADAPTER_READING_MISSING: ${missing.join(', ')}`);
+  return parsed.items;
 }
