@@ -2,3 +2,5 @@
 - Exploration modes are Diagnostic-only, retain every human checkpoint and keep Stage 12 alternatives exploratory; why: output approval must not promote a position.
 - Recovery requeues leased jobs through the shared supervisor; result publication is atomic and child projection IDs persist per parent job; why: interruption must never erase finished work or repeat paid projections.
 - Exploration test clients inherit authorized baseline links in the database; terminal provider failures stop retries and saved-result publication errors never regenerate; why: preserve access boundaries and prevent duplicate spending.
+- An explicit restart of a stopped summary (`retryFailedExploration`) re-reads saved answers of the same generation and hands stopped child projections back to the parent; only an account or provider refusal opens a new generation; why: a platform check failure must be recoverable without paying for answers already saved.
+- Projection parsing reads the confidence level "moderate" as "medium" and exempts the word-for-word proposition from the certainty-wording check; why: the model's synonym and the client's own wording are not platform failures.

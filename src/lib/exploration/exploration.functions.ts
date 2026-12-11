@@ -39,3 +39,12 @@ export const getExplorationStatus = createServerFn({method:'POST'}).middleware([
   const outOfDate=r?explorationSummaryOutOfDate({selectionConfirmedAt:r.selection_confirmed_at,selectedSmp:r.selected_smp,runVersion:r.run_version},current)||selectionMismatch:false;
   return {outputs:JSON.stringify(r?.outputs??null),job:jobResult.data,outOfDate,assessmentVersion:r?.run_version??null};
 });
+/** Explicit restart of a stopped exploratory summary. The caller must be able to read the run (checked through their own access); a locked run is refused. */
+export const retryExplorationAssessment = createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(i=>z.object({sessionId:z.string().uuid()}).parse(i)).handler(async({data,context})=>{
+  const {data:run,error}=await context.supabase.from('sessions').select('id,locked_at').eq('id',data.sessionId).maybeSingle();
+  if(error||!run)throw new Error('EXPLORATION_RUN_ACCESS_DENIED');
+  if(run.locked_at)throw new Error('EXPLORATION_RUN_LOCKED: this run is locked');
+  const {retryFailedExploration}=await import('./retry.server');
+  const r=await retryFailedExploration(data.sessionId);
+  return {freshAttempts:r.freshAttempts};
+});

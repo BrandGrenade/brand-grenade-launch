@@ -54,7 +54,7 @@ export function strongerAlternativeLine(a: Pick<ReportInput, 'baseline' | 'stron
   const diff = comparison(a.baseline, a.strongest).overall.difference;
   if (diff === null) return `Stronger alternative: not assessed (no alternative score to compare); threshold ${MATERIAL_MARGIN_POINTS}.`;
   if (!a.strategy.stronger_alternative) return `Stronger alternative: not flagged: ${diff} points; threshold ${MATERIAL_MARGIN_POINTS}.`;
-  return `Stronger alternative: flagged: ${diff} points; threshold ${MATERIAL_MARGIN_POINTS}. Reviewer decision and reason: ${a.decision.stronger_alternative_decision?.trim() || 'not recorded'}.`;
+  return `Stronger alternative: flagged: ${diff} points; threshold ${MATERIAL_MARGIN_POINTS}. Reviewer decision and reason: ${(a.decision.stronger_alternative_decision?.trim() || 'not recorded').replace(/[.\s]+$/, '')}.`;
 }
 const CRED: [string, string][] = [['product_truth_alignment', 'Product truth'], ['audience_permission', 'Audience permission'], ['tonal_compatibility', 'Tone'], ['behavioural_capacity', 'Ability to behave this way'], ['cultural_authority', 'Cultural authority'], ['historical_consistency', 'Consistency with history']];
 const score = (r: unknown, k: string) => { const v = (r as Row | null)?.[k] as { score?: unknown } | undefined; return typeof v?.score === 'number' ? v.score : null; };

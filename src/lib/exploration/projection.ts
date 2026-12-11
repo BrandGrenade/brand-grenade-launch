@@ -6,7 +6,9 @@ export const PROJECTION_METHOD = 'stage10-future-state.v1';
 export const SCORER_PROMPT_VERSION = 'stage10.V6+future-state.v1';
 export const NO_BASELINE = 'No current position for brand × market';
 const texts = z.array(z.string().trim().min(1).max(6000)).max(80);
-const dimension = z.object({ score: z.number().min(1).max(10).nullable(), reason: z.string().trim().min(1), evidence_refs: texts, confidence: z.enum(['high', 'medium', 'low', 'insufficient']), risks: texts, conditions: texts });
+/** The middle confidence level is "medium"; a model answering "moderate" (also a Headroom band word) means the same level, so it is read as "medium" rather than failing the job. */
+export const confidenceLevel = z.preprocess((v) => (typeof v === 'string' && v.trim().toLowerCase() === 'moderate' ? 'medium' : typeof v === 'string' ? v.trim().toLowerCase() : v), z.enum(['high', 'medium', 'low', 'insufficient']));
+const dimension = z.object({ score: z.number().min(1).max(10).nullable(), reason: z.string().trim().min(1), evidence_refs: texts, confidence: confidenceLevel, risks: texts, conditions: texts });
 export const ProjectedInput = z.object({ resulting_position: z.string().trim().min(1), assumptions: texts, conditions: texts, dimensions: z.object({ fame: dimension, truth_strength: dimension, competitive_impossibility: dimension, brand_permission: dimension, clean_air: dimension, commercial_precedent: dimension }) });
 export type ModelledInput = z.infer<typeof ProjectedInput>;
 export type Baseline = { job_id: string; session_id: string; version: number; brand_id: string; market: string; requested_market: string | null; missing_inputs: string[]; record: Record<string, unknown>; manifest: Record<string, unknown>; evidence_refs: string[] };
@@ -32,7 +34,10 @@ export function resolveBaseline(src: BrandSources, brand: string, requested?: st
 /** Nulls are not passed to Stage 10 arithmetic (which otherwise treats them as zero). */
 export function buildProjection(b: Baseline, change: { type: string; description: string }, raw: unknown, createdAt: string) {
   const parsed = ProjectedInput.parse(raw);
-  if(/\b(?:forecast|will)\b/i.test(JSON.stringify(parsed)))throw new Error('PROJECTION_WORDING_INVALID: use modelled or projected, not forecast or will');
+  // The proposition under test is quoted word for word, so its own wording is not the model's certainty language.
+  const own = change.description.trim();
+  const said = own ? JSON.stringify(parsed).split(JSON.stringify(own).slice(1, -1)).join('') : JSON.stringify(parsed);
+  if(/\b(?:forecast|will)\b/i.test(said))throw new Error('PROJECTION_WORDING_INVALID: use modelled or projected, not forecast or will');
   const allowed = new Set(b.evidence_refs);
   const claims = Array.isArray(b.manifest['evidence']) ? b.manifest['evidence'] as R[] : [];
   claims.forEach((_, i) => allowed.add(`baseline:${b.job_id}:evidence:${i}`));
