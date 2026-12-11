@@ -13,13 +13,14 @@ import { continueIncumbentToCreative, extractIncumbentDocument, getIncumbentStat
 import { extractFileText, ACCEPT_ATTR } from "@/lib/intelligence/file-extract";
 import { parsePackItems, parsePackSearchRecord, withChannels, gapsToSearchLog, ITEM_LABELS, PACK_ITEM_COLUMNS, type PackRow, type PackGap } from "@/lib/incumbent/pack-import";
 import { ELEMENT_LABEL, EXTRACTION_ELEMENTS, isWordForWord, referenceFor, type Extraction, type ExtractionElement } from "@/lib/incumbent/extraction";
-import { ENACTMENT_VALUES, INCUMBENT_LEVELS, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, VERDICTS, governingVerdict, handover, type Verdict } from "@/lib/incumbent/rules";
+import { BRAND_FIT_REVIEW_RESULTS, ENACTMENT_VALUES, HELD_VERDICT, INCUMBENT_LEVELS, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, VERDICTS, governingVerdict, handover, type Verdict } from "@/lib/incumbent/rules";
 import type { IncumbentState } from "@/lib/incumbent/assemble";
 
 type Run = { eligible: boolean; current_proposition: string | null; scoring_started: boolean; selection_confirmed: boolean; locked: boolean; stage13_done: boolean; selected_smp: string | null; validate: boolean };
 type Loaded = { run: Run; state: (IncumbentState & { version: number }) | null; is_admin: boolean };
 type Act = (label: string, fn: () => Promise<void>) => Promise<void>;
 const POSITIONS = ["Viable everywhere", "Viable with market exceptions", "Not viable", "Not determined"] as const;
+const BRAND_FIT_RESULTS = Object.keys(BRAND_FIT_REVIEW_RESULTS);
 const field = "h-9 rounded-md border border-border bg-transparent px-2 text-body-sm";
 const today = () => new Date().toISOString().slice(0, 10);
 const message = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Something went wrong.");
@@ -302,6 +303,7 @@ function Decision({ sessionId, run, state, isAdmin, busy, act, onDecided }: { on
   const [position, setPosition] = useState(""), [positionReason, setPositionReason] = useState("");
   const [replacement, setReplacement] = useState(""), [choice, setChoice] = useState({ source: "", reason: "" }), [stronger, setStronger] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  const [fit, setFit] = useState({ result: "", reason: "" });
   if (!run.selection_confirmed) return <section><p className="font-semibold">Verdict</p><p className="text-text-secondary">The verdict is shown only after the selection at Stage 12 has been saved, so the choice is made without knowing which option is the existing strategy.</p></section>;
   if (!state.reveal) return <section><p className="font-semibold">Verdict</p><Button disabled={busy !== null} onClick={() => void act("reveal", async () => { const { error } = await supabase.rpc("bg_incumbent_reveal", { p_session_id: sessionId }); if (error) throw error; })}>Reveal which option was the existing strategy</Button></section>;
   const picked = state.reveal as { proposition?: string; was_incumbent?: boolean };
@@ -312,7 +314,22 @@ function Decision({ sessionId, run, state, isAdmin, busy, act, onDecided }: { on
     const cc = state.creative_continuation as { original_version?: number; new_version?: number; warning?: string | null } | null;
     return (
       <section className="space-y-2">
-        <p className="font-semibold">Verdict decided: {(d.markets ?? []).map((m) => `${m.market}: ${m.decided}`).join("; ")}</p>
+        {state.held
+          ? <p className="font-semibold">Verdict: {HELD_VERDICT}</p>
+          : <p className="font-semibold">Verdict decided: {(d.markets ?? []).map((m) => `${m.market}: ${m.decided}`).join("; ")}</p>}
+        {state.held && (
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <p>Stage 13 on the existing strategy returned “human review required”. The report is still produced and shows this hold. Record the brand-fit result here; the verdict is then worked out by the normal rule. Recorded before the brand-fit result: {(d.markets ?? []).map((m) => `${m.market}: ${m.decided}`).join("; ")}.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">Brand-fit result
+                <select className={field} aria-label="Brand-fit result" value={fit.result} onChange={(e) => setFit({ ...fit, result: e.target.value })}><option value="">Choose…</option>{BRAND_FIT_RESULTS.map((r) => <option key={r}>{r}</option>)}</select>
+              </label>
+              <Input className="max-w-md" aria-label="Reason for the brand-fit result" placeholder="Reason (required)" value={fit.reason} onChange={(e) => setFit({ ...fit, reason: e.target.value })} />
+            </div>
+            <Button size="sm" disabled={busy !== null || !fit.result || !fit.reason.trim()} onClick={() => void act("brandfit", async () => { const { error } = await supabase.rpc("bg_incumbent_record_brand_fit", { p_session_id: sessionId, p_result: fit.result, p_reason: fit.reason.trim() }); if (error) throw error; toast.success("Brand-fit result recorded. The verdict now follows the normal rule."); })}>{busy === "brandfit" ? "Recording…" : "Record brand-fit result"}</Button>
+          </div>
+        )}
+        {state.brand_fit_hold?.review && <p>Stage 13 on the existing strategy returned “human review required”. Brand-fit result recorded by {state.brand_fit_hold.review.reviewed_by || "Name not recorded"}: {state.brand_fit_hold.review.result}. Reason: {state.brand_fit_hold.review.reason} The verdict follows the normal rule with that result: {state.computed.map((c) => `${c.market}: ${c.verdict}`).join("; ")}.</p>}
         {revealLine}
         <p>{d.proceeding?.blocked ? "No proposition has been chosen to go forward yet, so Stage 13 cannot start. Use Choose again at Stage 12 to decide again." : `Going to Stage 13: “${d.proceeding?.proposition}” (${d.proceeding?.source === "incumbent" ? "the existing strategy" : "the approved alternative"}). The blind pick is kept as a recorded finding.`}</p>
         <Button variant="outline" size="sm" disabled={!state.report} onClick={download}>Download the Strategy Verdict Report</Button>

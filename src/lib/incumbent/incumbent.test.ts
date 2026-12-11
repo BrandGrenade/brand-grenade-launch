@@ -54,7 +54,26 @@ describe('verdict precedence (first rule that applies)', () => {
   it('4. an execution-insufficient pass gives "Keep or Re-enact: execution not assessed"', () => expect(v(make(), exec({ items: items(3) })).label).toBe('Keep or Re-enact: execution not assessed'));
   it('execution is always reported as a secondary note', () => { const m = make(); m.baseline['11'].tests.T1.result = 'CRACKS'; expect(v(m, exec({ items: [] })).label).toBe('Replace; execution also Not visible in market'); });
   it('every verdict carries reason codes with evidence', () => { for (const r of v(make()).reasons) { expect(r.code).toBeTruthy(); expect(r.evidence).toBeTruthy(); } });
-  it('an unresolved brand-fit outcome is a named error, never a guess', () => expect(() => v(make(), exec(), { verdict: 'HUMAN REVIEW REQUIRED' })).toThrow('INCUMBENT_VERDICT_RULE_UNRESOLVED'));
+  it('"human review required" never stops the verdict: it is held, and nothing is guessed', () => { const r = R.strategyResult({ ...make(), stage13Final: { verdict: 'HUMAN REVIEW REQUIRED' } }); expect(r).toMatchObject({ held: true, state: 'pass', brand_fit_hold: { stage13_verdict: 'HUMAN REVIEW REQUIRED', review: null } }); expect(r.reasons.map((x) => x.code)).not.toContain('STAGE13_BRAND_FIT_FAILED'); });
+});
+
+describe('every Stage 13 outcome on the existing strategy', () => {
+  const s = (verdict: string, o: Partial<R.StrategyInput> = {}) => R.strategyResult({ ...make(), stage13Final: { verdict, section5_mode: 'GUARDRAILS' }, ...o });
+  const review = (result: R.BrandFitResult): R.BrandFitReview => ({ result, reason: 'Board approved the UK service standard', reviewed_by: 'Adrian Pritchard', reviewed_at: '2026-12-11T01:00:00Z' });
+  it('the four outcomes are the ones Stage 13 can return', () => expect([...R.STAGE13_OUTCOMES]).toEqual(['CONFIRMED — PROCEED', 'CONFIRMED WITH ADJUSTMENTS — PROCEED', 'HUMAN REVIEW REQUIRED', 'RETURN TO STAGE 12 — RESELECT SMP']));
+  it('CONFIRMED — PROCEED: the normal rule applies, not held', () => expect(s('CONFIRMED — PROCEED')).toMatchObject({ state: 'pass', held: false, brand_fit_hold: null }));
+  it('CONFIRMED WITH ADJUSTMENTS — PROCEED: pass within guardrails, Refresh when the business must change how it operates', () => { expect(s('CONFIRMED WITH ADJUSTMENTS — PROCEED')).toMatchObject({ state: 'pass', held: false }); expect(R.strategyResult({ ...make(), stage13Final: { verdict: 'CONFIRMED WITH ADJUSTMENTS — PROCEED', section5_mode: 'OPERATIONAL_REQUIREMENTS' } })).toMatchObject({ state: 'refresh', held: false, reasons: [{ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS' }] }); });
+  it('RETURN TO STAGE 12 — RESELECT SMP: Replace on failed brand fit, not held', () => expect(s('RETURN TO STAGE 12 — RESELECT SMP')).toMatchObject({ state: 'fail', held: false, reasons: [{ code: 'STAGE13_BRAND_FIT_FAILED' }] }));
+  it('HUMAN REVIEW REQUIRED: held until the reviewer records the brand-fit result', () => expect(s('HUMAN REVIEW REQUIRED')).toMatchObject({ held: true, brand_fit_hold: { review: null } }));
+  it('HUMAN REVIEW REQUIRED, then each recorded brand-fit result goes through the normal rule', () => {
+    expect(s('HUMAN REVIEW REQUIRED', { brandFitReview: review('Brand fit confirmed') })).toMatchObject({ held: false, state: 'pass', brand_fit_hold: { review: { result: 'Brand fit confirmed' } } });
+    expect(s('HUMAN REVIEW REQUIRED', { brandFitReview: review('Brand fit failed') })).toMatchObject({ held: false, state: 'fail', reasons: [{ code: 'STAGE13_BRAND_FIT_FAILED' }] });
+    expect(s('HUMAN REVIEW REQUIRED', { brandFitReview: review('Brand fit confirmed with adjustments') })).toMatchObject({ held: false, state: 'pass' });
+    expect(R.strategyResult({ ...make(), stage13Final: { verdict: 'HUMAN REVIEW REQUIRED', section5_mode: 'OPERATIONAL_REQUIREMENTS' }, brandFitReview: review('Brand fit confirmed with adjustments') })).toMatchObject({ held: false, state: 'refresh', reasons: [{ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS' }] });
+  });
+  it('a recorded result without a reason, or on a verdict that was not held, changes nothing', () => { expect(s('HUMAN REVIEW REQUIRED', { brandFitReview: { ...review('Brand fit failed'), reason: ' ' } })).toMatchObject({ held: true }); expect(s('CONFIRMED — PROCEED', { brandFitReview: review('Brand fit failed') })).toMatchObject({ state: 'pass', held: false, brand_fit_hold: null }); });
+  it('a fatal crack still returns Replace while brand fit is held (first rule wins)', () => { const m = make(); m.baseline['11'].tests.T3.result = 'CRACKS'; expect(R.strategyResult({ ...m, stage13Final: { verdict: 'HUMAN REVIEW REQUIRED' } })).toMatchObject({ state: 'fail', held: true }); });
+  it('no Stage 13 result, or one outside the list, never throws', () => { for (const x of [null, { verdict: 'SOMETHING ELSE' }, ...R.STAGE13_OUTCOMES.map((verdict) => ({ verdict }))]) expect(() => R.strategyResult({ ...make(), stage13Final: x })).not.toThrow(); });
 });
 
 describe('material margin', () => {

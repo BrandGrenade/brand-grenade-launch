@@ -524,7 +524,7 @@ async function incumbentFor(c: Ctx) {
   const source = await c.db.incumbentSource(c.run.id);
   if (!source) return null;
   const own = c.baseline && String((c.baseline as Row)['proposition'] ?? '').trim() === String(source.record['statement']).trim() ? (c.baseline.results as Row) : null;
-  const row = { ...c.run.row, stage_10_structured: c.get('stage_10_structured'), stage_10_output: c.get('stage_10_output'), stage_11_structured: c.get('stage_11_structured'), stage_11_output: c.get('stage_11_output'), stage_13_structured: c.get('stage_13_structured'), selected_smp: c.get('selected_smp') };
+  const row = { ...c.run.row, stage_10_structured: c.get('stage_10_structured'), stage_10_output: c.get('stage_10_output'), stage_11_structured: c.get('stage_11_structured'), stage_11_output: c.get('stage_11_output'), stage_13_structured: c.get('stage_13_structured'), stage_13_output: c.get('stage_13_output'), selected_smp: c.get('selected_smp') };
   try {
     return assembleIncumbent({ source, session: row, baseline: own, version: c.v, brandId: typeof c.run.row.brand_name === 'string' ? brandId(c.run.row.brand_name) : '', producedAt: String(latestDecisionAt(source) ?? c.run.row.updated_at ?? '') });
   } catch (e) { throw new AccessError('unavailable', `INCUMBENT_ASSEMBLY_FAILED: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)); }

@@ -11,3 +11,6 @@
 - Pack rows labelled "not checked" become search-log gaps (never items) and items published more than SEARCH_PERIOD_MONTHS before retrieval are stored but excluded by inSearchWindow in executionRating; why: gaps and stale items must not count as evidence.
 - Pack rows never carry channel or supports/contradicts: channel is chosen per row at import and readings come from the adapter or a reviewer (incumbent_item_stances); why: the pack is evidence, the reading is BG's judgement.
 - Continue to creative (`bg_incumbent_continue_to_creative_v2`) adds a boundary version and unlocks only creative fields; guardrails and the extra Stage 15 check come from mode-sections.ts; why: the signed-off strategy records stay immutable and current.
+- No Stage 13 result stops the verdict or the report: "HUMAN REVIEW REQUIRED" on the existing strategy sets `held` (verdict line from HELD_VERDICT) until a `brand_fit_review` decision (written only by `bg_incumbent_record_brand_fit`) maps to a Stage 13 result and goes through the same rule; tests: incumbent.test.ts, assemble.test.ts, scripts/test-incumbent-brand-fit.sql; why: a hold is a recorded human step, never a missing report or a guess.
+- assemble.ts reads Stage 13 from `stage_13_structured`, else from the saved answer via recoverSavedStage; why: locked runs cannot be back-filled.
+

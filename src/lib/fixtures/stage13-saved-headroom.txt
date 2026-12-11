@@ -1,0 +1,111 @@
+## Brand Fit Validation — Infiniti UK, "Everyone forecasts what your car will be worth. We sign."
+
+---
+
+## SECTION 1 — BRAND FIT VERDICT
+
+**HUMAN REVIEW REQUIRED**
+
+This proposition is tonally native to Infiniti and strategically sharp, but it is not a communications idea — it is a financial instrument that the brand must fund before it can speak. The supplied brand intelligence states plainly that Nissan is carrying net losses of ¥670.9bn and ¥533.1bn with 20,000 job cuts underway, and that capital for UK re-entry is unproven with leadership appetite unknown. A proposition built on signing a number creates a contingent liability that matures three to five years after launch, in a market where Infiniti currently has no finance arm, no dealer network and no tracking. The review required is narrow and binary: can Infiniti secure a ring-fenced, externally underwritten guaranteed-value facility, capped in volume and exposure, that does not sit on Nissan's operating balance sheet? If that gate clears, the proposition proceeds as a forcing proposition and the credibility gaps become the work rather than the objection. If it does not clear, the SMP cannot be spoken at all, because an unsigned signature is worse than silence from a brand that already has a public record of leaving.
+
+> The question is not whether Infiniti can say this. It is whether Infiniti can afford to be held to it in 2029 — and that is a board decision, not a brand decision.
+
+---
+
+## SECTION 2 — CREDIBILITY DIMENSION SCORES
+
+**Product Truth Alignment — 4/10.** The VC-Turbo variable-compression engine is genuine distinctive engineering, but retained value is driven by the two areas the brand's own saved evidence flags as weak — acknowledged retained quality weaknesses and a limited electrified range — so the claim aims directly at the product's softest ground in a UK market pricing in regulatory cut-off dates.
+
+**Audience Permission — 3/10.** There is almost no UK relationship to draw on, no presence since 2020 and no tracking; the mitigating factor is that a signed contract requires less prior belief than a quality or heritage claim, but a promise about future money from an unknown brand still starts from near zero.
+
+**Tonal Compatibility — 8/10.** Restrained, calm, serious and unshowy is exactly the register of a signature on a document, and the proposition's flat, contractual phrasing is closer to the brand's registered tone than almost any alternative route would be.
+
+**Behavioural Capacity — 3/10.** Infiniti has no UK captive finance, no retail network, no valuation infrastructure and a parent in acute financial distress; the capacity to underwrite, administer and honour signed values over a multi-year term is the single most unproven element of the entire proposition.
+
+**Cultural Authority — 3/10.** The brand has no standing in the UK from which to make a category-level claim about honesty in value, and its US goodwill — owners rating service and dealer treatment well against falling volume of 52,846 units, down 9% — does not transfer across the Atlantic.
+
+**Historical Consistency — 2/10.** The 2020 withdrawal from the UK and Western Europe is a public, searchable record of Infiniti ending its commitments to British buyers, which collides head-on with a proposition whose entire meaning is "our word is binding."
+
+**MOST VULNERABLE CREDIBILITY DIMENSION: Historical Consistency (2/10).** The counter-attack writes itself — *you signed nothing when you left in 2020* — and it is available to every competitor, every journalist and every forum user without research. Behavioural Capacity is the close second and is the operational gate; Historical Consistency is the rhetorical gate.
+
+> Every credibility problem this proposition has converges on a single sentence a rival dealer can say for free: "They left once already."
+
+---
+
+## SECTION 2B — FORCING PROPOSITION TEST
+
+Triggered: Product Truth Alignment (4), Behavioural Capacity (3) and Historical Consistency (2) all score at or below five.
+
+**Verdict: FORCING PROPOSITION.**
+
+The gap between "we sign" and current Infiniti UK reality is wide, but it is not structural or definitional. Nothing in the brand's model, ownership or category role contradicts a guaranteed-value commitment — the opposite is true, since guaranteed future value mechanics already exist across UK premium finance and the instruments to build them are standard and purchasable. The gap is one of capacity and record, and both have a specific, nameable path.
+
+The buildable path has four identifiable components. First, an insurance-backed residual value facility underwritten and reinsured by a third party, capped by volume and by model, so that the liability does not rest on Nissan's distressed operating balance sheet. Second, that facility held in a ring-fenced structure that pays out for the full term of every contract issued **regardless of whether Infiniti remains in the UK** — converting the 2020 withdrawal from a credibility wound into the precise thing the structure is designed to answer. Third, a narrow launch range limited to drivetrains and models where retained-value data is actually modellable, which means not extending the signature to the limited electrified range until there is evidence to price it. Fourth, contracted independent valuation and arbitration at end of term, so that the honouring of the number is not Infiniti marking its own homework.
+
+This is the Avis structure. The claim runs ahead of the organisation by design, and the organisation is pulled into existence behind it — a UK network built around an obligation it has already accepted rather than a brand hoping to be liked. The forward pull is the asset. What must not happen is the claim being softened into a benefit; the correct response to the gap is to build the facility, not to shrink the sentence.
+
+> The 2020 exit is not an argument against this proposition. It is the reason this proposition, and only a proposition of this kind, can re-open the UK for Infiniti.
+
+---
+
+## SECTION 3 — STRATEGIC OWNERSHIP TEST
+
+### Can the brand OWN this territory?
+
+Nobody owns it rhetorically, but it is technically occupied. UK premium finance already contains a guaranteed minimum future value inside standard personal contract purchase agreements, which means every competitor can claim, truthfully, that they also sign. Infiniti's ownership therefore depends entirely on going structurally wider than the finance-house minimum: signing a published number rather than a walk-away floor, signing on outright purchases and not only on finance, naming an accountable signatory, and placing the money outside the operating company. If the signature is merely a repackaged guaranteed minimum future value, the territory is unownable and the proposition is parity dressed as courage. If it is materially wider, Infiniti owns it by being the only brand willing to accept the exposure — and defends it not through communications but through the fact that a scaled competitor copying the structure must absorb far larger liabilities across far larger volumes. Infiniti's small UK base, usually a weakness, is here the reason it can afford the gesture first.
+
+> A brand with no UK volume is the only premium brand that can afford to guarantee every car it sells.
+
+### Can the brand BEHAVE this proposition?
+
+Not yet, and the behavioural requirements are unusually literal. Infiniti must produce a physical, signed document at point of sale carrying a named figure and a named accountable office. It must publish the condition and mileage schedule against which the figure will be assessed, capped and disclosed before purchase, so that end-of-term deductions cannot quietly hollow out the number. It must contract independent valuation and third-party arbitration. It must resolve the connected-services position directly: the supplied intelligence flags that Infiniti sells connected-car services on subscription after a trial period, and a brand whose proposition is a signed, complete number cannot have charges appearing later in the ownership period — those services must either be included for the guarantee term or removed from the subscription model. None of this is communications work. All of it is contract design, and all of it must exist before the first line of copy.
+
+### Can the brand SUSTAIN this proposition?
+
+The five-year arithmetic is the hard part. Exposure does not peak at launch; it peaks in years three to five, which is precisely when UK residuals for internal-combustion premium vehicles face regulatory pressure and when Infiniti's limited electrified range becomes most visible in valuation data. Simultaneously, Nissan's restructuring makes a second European retreat a non-trivial scenario — and a second withdrawal with guarantees outstanding would not merely end the campaign, it would permanently end the brand's licence to operate in the UK. Sustainability therefore has one condition: the guarantee must be structured to survive the brand's own presence in the market. If the facility is ring-fenced, externally held and honoured by a third party independent of Infiniti's corporate decisions, the proposition is sustainable for its full term even under adverse scenarios. If it is not, the proposition is a bet on a parent company whose own filings describe a crisis.
+
+> Build the guarantee so that it outlives any decision Infiniti might later make about the UK — that single structural choice converts the brand's greatest vulnerability into its proof.
+
+---
+
+## SECTION 4 — POSITIONING ADJUSTMENTS
+
+**One — the signature must be an artefact, not a claim.** Downstream expression must centre on a document with a number and a name on it, not on language about confidence or value. This is required because Audience Permission scores 3 and Cultural Authority scores 3: Infiniti has no standing in the UK from which to be believed, so the proposition must transfer belief from the brand to the instrument. Every downstream stage must treat the signed document as the primary asset and the brand as its guarantor, not its subject.
+
+**Two — the money must visibly sit outside Infiniti.** The guaranteed-value facility must be externally underwritten and ring-fenced, and that structure must be stated plainly in market. This is driven directly by the 2020 withdrawal record, the Most Vulnerable Credibility Dimension. Downstream stages must have permission to acknowledge the exit rather than avoid it, because the structure is the answer to it — the brand's absence from its own guarantee is the point.
+
+**Three — scope the signature to the product that can carry it.** The signature applies only to models and drivetrains where retained-value risk is modellable, which under current evidence excludes the limited electrified range and demands tightened terms on any model touched by the acknowledged retained quality weaknesses. Driven by Product Truth Alignment at 4. Downstream stages must not imply range-wide coverage, and must express narrowness as discipline rather than apologise for it.
+
+**Four — close the subscription loophole before launch.** The connected-services subscription model must be included for the guarantee term or ended, because a signed total number cannot survive a charge that appears after the trial period. Driven by the supplied constraint on Infiniti InTouch. Downstream stages must verify current subscription terms before any claim about what is and is not charged again.
+
+**Five — the delivery register is flat, and the equity is built from zero.** The signature is communicated in plain, unceremonious language with no celebration and no borrowed British premium heritage, in line with the client mandate excluding Jaguar equity and with the registered restrained, serious tone that scores 8. Downstream stages must resist warming the proposition up; the quietness of a legal undertaking is the proof, and theatre would undermine it.
+
+---
+
+## SECTION 5 — OPERATIONAL REQUIREMENTS TO EARN THE CLAIM
+
+- **Secure third-party underwriting and reinsurance for a capped guaranteed-value facility, limited by unit volume and model line.** Repairs Behavioural Capacity. Horizon: pre-launch, zero to nine months — this is the gate referenced in Section 1 and nothing proceeds without it.
+- **Place the facility in a ring-fenced structure that honours every issued guarantee for its full term independent of Infiniti's UK trading status.** Repairs Historical Consistency. Horizon: pre-launch, zero to twelve months.
+- **Resolve the connected-services subscription position — include it for the guarantee term or remove the post-trial charge.** Repairs Product Truth Alignment and Audience Permission. Horizon: pre-launch, mandatory before any public wording is fixed.
+- **Contract an independent valuation standard and third-party arbitration for end-of-term disputes, with the condition and deduction schedule published and capped at purchase.** Repairs Audience Permission. Horizon: pre-launch for the schedule, operational within year one for arbitration.
+- **Build or contract a UK service and inspection network capable of performing end-of-term assessment to the published standard.** Repairs Behavioural Capacity. Horizon: zero to twenty-four months, scaled to launch volume rather than to ambition.
+- **Issue a binding market-tenure undertaking covering the life of every guarantee written, so that the brand's presence commitment is contractual rather than stated.** Repairs Historical Consistency, the most vulnerable dimension. Horizon: pre-launch.
+- **Address the acknowledged retained quality weaknesses on launch models through extended warranty terms and a contracted parts-availability commitment for the guarantee period.** Repairs Product Truth Alignment. Horizon: twelve to thirty-six months, with warranty terms set at launch.
+- **Establish annual publication of retained-value performance and the proportion of signatures honoured, audited externally.** Repairs Cultural Authority. Horizon: first publication at twelve months, then annually.
+- **Settle the UK electrified roadmap before extending the signature beyond the modellable range.** Repairs Product Truth Alignment. Horizon: twenty-four to thirty-six months.
+
+> Each of these is a cost. Together they are the proposition — there is no version of this claim that is cheaper to say than it is to build.
+
+---
+
+## SECTION 6 — STRATEGIC COMMITMENTS
+
+**One — issue a physically signed valuation document, carrying a named figure and a named accountable office, with every vehicle sold from launch day.** No sale without a signature; the document is the product of the proposition and its absence on any transaction breaks the claim entirely.
+
+**Two — hold the guarantee money outside the operating company for the full term of every contract written, in a facility that pays out regardless of Infiniti's future UK status.** This commitment is the direct behavioural answer to 2020 and must be in place before the first signature is issued.
+
+**Three — honour the signed number against an independent valuation, with deductions limited to a schedule published and capped at the point of purchase.** The mechanism of the SMP is that the number is not negotiated later; any discretionary reduction at end of term voids the proposition in practice.
+
+**Four — publish annually, externally audited, the proportion of signatures honoured in full and the average shortfall paid.** A brand claiming to sign rather than forecast must show its record of payment, and this is the only commitment that builds Cultural Authority over time rather than asserting it.
+
+**Five — withhold the signature from any model for which retained-value risk cannot be evidenced, and say so.** Limiting the range rather than qualifying the promise is what keeps the claim intact while the product and electrified line-up catch up to it.

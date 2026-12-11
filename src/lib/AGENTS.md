@@ -1,0 +1,1 @@
+- Stage 13 save completes a half-filled `forcing_test` from Section 2B, then falls back to recoverStage13 (reads every layout in fixtures/stage13-*.txt); never by changing the Stage 13 instruction; why: model keys and layout vary.

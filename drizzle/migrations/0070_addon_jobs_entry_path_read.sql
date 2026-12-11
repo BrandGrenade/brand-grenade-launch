@@ -1,0 +1,1 @@
+GRANT SELECT (entry_path) ON public.current_position_addon_jobs TO authenticated;

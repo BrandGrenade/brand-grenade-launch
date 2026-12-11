@@ -72,3 +72,47 @@ describe('assembling the existing-strategy state from saved records', () => {
     expect(read.items[0]).toMatchObject({ stance: 'contradicts', element: 'proposition', reading_set_by: 'reviewer' });
   });
 });
+
+describe('a report is produced for every Stage 13 outcome on the existing strategy', () => {
+  const section5 = { mode: 'GUARDRAILS', items: [] };
+  const at13 = (verdict: string | null, extra: IncumbentSource['decisions'] = [], o: Record<string, unknown> = {}) => assembleIncumbent({ source: source({ decisions: [...decided, ...extra] }), session: { ...session, selected_smp: line, stage_13_output: 'Saved', stage_13_structured: verdict ? { verdict, section5 } : null, ...o }, baseline: baseline(), version: 3, brandId: 'marlowe-motor-company', producedAt: '2026-12-10T00:00:00Z' });
+  const reviewRow = (result: string, at = '2026-12-09T11:00:00Z') => ({ kind: 'brand_fit_review', created_at: '2026-12-09T12:30:00Z', payload: { result, reason: 'Service standard approved.', reviewed_by: 'u1', reviewed_at: '2026-12-09T12:30:00Z', selection_confirmed_at: at } });
+  for (const verdict of ['CONFIRMED — PROCEED', 'CONFIRMED WITH ADJUSTMENTS — PROCEED', 'HUMAN REVIEW REQUIRED', 'RETURN TO STAGE 12 — RESELECT SMP']) {
+    it(`${verdict}: report, verdict page and four outputs are produced`, () => { const a = at13(verdict); expect(a.unresolved).toBeNull(); expect(a.report!.markdown).toContain('# Strategy Verdict Report'); expect(a.verdict_page).toContain('## Verdict'); expect(Object.keys(a.outputs!)).toHaveLength(4); expect(internalTerms(a.report!.markdown)).toEqual([]); });
+  }
+  it('no saved Stage 13 result: the report is still produced', () => expect(at13(null, [], { stage_13_output: null }).report).not.toBeNull());
+  it('HUMAN REVIEW REQUIRED: the verdict line reads "Held: human review required" and no verdict is stated', () => {
+    const a = at13('HUMAN REVIEW REQUIRED');
+    expect(a.held).toBe(true);
+    expect(a.verdict_page).toContain('**Verdict: Held: human review required.**');
+    expect(a.verdict_page).not.toContain('Verdict: **Keep**');
+    expect(a.verdict_page).toContain('| UK | Held: human review required | Keep |');
+    expect(a.report!.markdown).toContain('Brand-fit result: not yet recorded by the reviewer.');
+    expect(a.outputs!['incumbent.verdict'].data).toMatchObject({ held: true, verdict_line: 'Held: human review required' });
+  });
+  it('the other three outcomes are never shown as held', () => { for (const v of ['CONFIRMED — PROCEED', 'CONFIRMED WITH ADJUSTMENTS — PROCEED', 'RETURN TO STAGE 12 — RESELECT SMP']) { const a = at13(v); expect(a.held).toBe(false); expect(a.report!.markdown).not.toContain('Held: human review required'); } });
+  it('once the reviewer records "Brand fit confirmed", the hold lifts and the normal rule gives the verdict, with the result on the record', () => {
+    const a = at13('HUMAN REVIEW REQUIRED', [reviewRow('Brand fit confirmed')]);
+    expect(a.held).toBe(false);
+    expect(a.verdict_page).toContain('Verdict: **Keep**');
+    expect(a.verdict_page).not.toContain('**Verdict: Held');
+    expect(a.report!.markdown).toContain('Brand-fit result: Brand fit confirmed, recorded by Adrian Pritchard on 2026-12-09. Reason: Service standard approved.');
+  });
+  it('once the reviewer records "Brand fit failed", the normal rule returns Replace and the earlier decision stays on the record', () => {
+    const a = at13('HUMAN REVIEW REQUIRED', [reviewRow('Brand fit failed')]);
+    expect(a.computed[0]!.verdict).toBe('Replace');
+    expect(a.verdict_page).toContain('Verdict: **Replace**');
+    expect(a.verdict_page).toContain('**Overall position: Not viable.**');
+    expect(a.report!.markdown).toContain('the decision recorded before it was Keep');
+    expect(a.outputs!['incumbent.verdict'].data['markets']).toMatchObject([{ verdict: 'Replace', earlier_decision: 'Keep', held: false }]);
+  });
+  it('a brand-fit result recorded for an earlier selection does not lift the hold', () => expect(at13('HUMAN REVIEW REQUIRED', [reviewRow('Brand fit confirmed', '2026-12-01T00:00:00Z')]).held).toBe(true));
+  it('Stage 13 on an alternative never holds the verdict on the existing strategy', () => expect(at13('HUMAN REVIEW REQUIRED', [], { selected_smp: 'BG one' }).held).toBe(false));
+  it('where the saved record is missing, the saved Stage 13 answer is read and the verdict uses it', async () => {
+    const { readFileSync } = await import('node:fs');
+    const text = readFileSync(new URL('../fixtures/stage13-saved-turnaround.txt', import.meta.url), 'utf8');
+    const a = at13(null, [], { stage_13_output: text });
+    expect(a.brand_fit_hold).toMatchObject({ stage13_verdict: 'HUMAN REVIEW REQUIRED' });
+    expect(a.verdict_page).toContain('**Verdict: Held: human review required.**');
+  });
+});

@@ -6,7 +6,7 @@ import { metadata } from '../access/foundations';
 import { STAGE_10_FLOORS, STAGE_10_WEIGHTED_MAX } from '../stage12-filter';
 import type { Reason } from '../validate-mode';
 import { checksCoverage } from './stage15-adapter';
-import { EXECUTION_NOT_ASSESSED, MATERIAL_MARGIN_POINTS, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, demandLink, executionFixFirst, type Enactment, type ExecutionResult, type Handover, type IncumbentLevel, type MarketItem, type MarketVerdict, type OverallPosition, type Scope, type StrategyResult, type Verdict } from './rules';
+import { EXECUTION_NOT_ASSESSED, HELD_VERDICT, MATERIAL_MARGIN_POINTS, REQUIRED_CHANNELS, SEARCH_PERIOD_MONTHS, demandLink, executionFixFirst, type Enactment, type ExecutionResult, type Handover, type IncumbentLevel, type MarketItem, type MarketVerdict, type OverallPosition, type Scope, type StrategyResult, type Verdict } from './rules';
 
 export const INCUMBENT_OUTPUTS = ['incumbent.verdict', 'incumbent.comparison', 'incumbent.execution', 'incumbent.decision'] as const;
 export const INCUMBENT_CONTRACT_VERSION = '1.1';
@@ -19,7 +19,9 @@ export type IncumbentRecord = {
   level: IncumbentLevel; scope: Scope; citation: { title: string; owner: string; date: string | null; file_hash: string };
   confirmed_by: string; confirmed_at: string; enactment: { market: string; enactment: Enactment }[];
 };
-export type MarketDecision = { computed: MarketVerdict; execution: ExecutionResult; decided: Verdict; overridden: boolean; reason: string | null };
+export type MarketDecision = { computed: MarketVerdict; execution: ExecutionResult; decided: Verdict; overridden: boolean; reason: string | null;
+  /** Set when the brand-fit result recorded on a held verdict changed what the normal rule returns: the decision recorded before it. */
+  earlier_decision?: Verdict };
 export type Decision = {
   blind_pick: string; blind_pick_at: string; blind_pick_by: string; blind_pick_was_incumbent: boolean;
   revealed_at: string; revealed_by: string; decided_by: string; decided_at: string;
@@ -73,7 +75,8 @@ export function buildIncumbentOutputs(a: ReportInput) {
   const data: Record<(typeof INCUMBENT_OUTPUTS)[number], Row> = {
     'incumbent.verdict': {
       overall: { ...a.decision.overall, approved_by: a.decision.decided_by, approved_at: a.decision.decided_at },
-      markets: a.markets.map((m) => ({ market: m.computed.market, computed_verdict: m.computed.verdict, verdict: m.decided, overridden: m.overridden, override_reason: m.reason, secondary_note: m.computed.secondary_note, reasons: m.computed.reasons, stronger_alternative: m.computed.stronger_alternative })),
+      held: a.strategy.held, verdict_line: a.strategy.held ? HELD_VERDICT : null, brand_fit_hold: a.strategy.brand_fit_hold,
+      markets: a.markets.map((m) => ({ market: m.computed.market, computed_verdict: m.computed.verdict, verdict: m.decided, held: a.strategy.held, earlier_decision: m.earlier_decision ?? null, overridden: m.overridden, override_reason: m.reason, secondary_note: m.computed.secondary_note, reasons: m.computed.reasons, stronger_alternative: m.computed.stronger_alternative })),
       incumbent: { statement: a.record.statement, level: a.record.level, scope: a.record.scope, citation: a.record.citation, label: 'client_supplied' },
     },
     'incumbent.comparison': { ...cmp, pressure_tests: { incumbent: s11 ? { verdict: s11['verdict'], tests: s11['tests'] } : null, strongest_bg_verdict: a.strongest?.pressure_test_verdict ?? null }, brand_fit: s13 ? { credibility: s13['credibility'], most_vulnerable: s13['most_vulnerable'] } : null, stronger_alternative: a.strategy.stronger_alternative, blind_pick_was_incumbent: a.decision.blind_pick_was_incumbent },
@@ -120,15 +123,28 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'date not recorded
 const table = (head: string[], rows: (string | number | null)[][]) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map((c) => (c === null ? 'Not available' : String(c).replace(/\|/g, '/'))).join(' | ')} |`)].join('\n');
 const signed = (n: number | null) => (n === null ? 'Not available' : n > 0 ? `+${n}` : String(n));
 
+/** One sentence on the brand-fit hold: awaiting the reviewer, or the result they recorded. Empty when brand fit was not held. */
+export function brandFitHoldLine(a: Pick<ReportInput, 'strategy'>): string {
+  const h = a.strategy.brand_fit_hold;
+  if (!h) return '';
+  if (!h.review) return 'The brand-fit check on the existing strategy came back as needing human review. The verdict is held until the reviewer records the brand-fit result in the decision record; it is then worked out by the normal rule.';
+  return `The brand-fit check on the existing strategy came back as needing human review. Brand-fit result recorded by ${h.review.reviewed_by || 'Name not recorded'} on ${day(h.review.reviewed_at ?? null)}: ${h.review.result}. Reason: ${h.review.reason.trim().replace(/[.\s]+$/, '')}. The verdict below is worked out by the normal rule with that result.`;
+}
 /** The verdict page: stands on its own, and is reused as the Executive Summary's added section. */
 export function verdictPage(a: ReportInput): string {
   const o = a.decision.overall, first = a.strategy.reasons[0];
+  if (a.strategy.held) {
+    // Held: no verdict is stated. What was decided before the brand-fit result is shown as recorded, not as the verdict.
+    return [`## Verdict`, `**Verdict: ${HELD_VERDICT}.**`, brandFitHoldLine(a), `Recorded before the brand-fit result, by ${a.decision.decided_by} on ${day(a.decision.decided_at)}: ${a.markets.map((m) => `${m.computed.market}: ${m.decided}`).join('; ')}.`, `Confidence: ${a.confidence}`,
+      `Run mode: ${MODE_LABEL[a.mode]}. Run reference: ${a.runId}. Run version: ${a.version}.`,
+      table(['Market', 'Verdict', 'Recorded before the brand-fit result', 'In-market note'], a.markets.map((m) => [m.computed.market, HELD_VERDICT, m.decided, m.computed.secondary_note]))].join('\n\n');
+  }
   const differ = new Set(a.markets.map((m) => m.decided)).size > 1 || a.decision.governing_verdict === null;
   // Where the markets differ there is no single verdict: the overall position and each market's verdict share one line.
   const headline = differ
     ? `**Overall position: ${o.position}.** ${a.markets.map((m) => `${m.computed.market}: **${m.decided}**`).join('; ')}.`
     : `**Overall position: ${o.position}.** Verdict: **${a.decision.governing_verdict}**.`;
-  return [`## Verdict`, headline, `${first ? reasonText(first) : o.reasons[0] ?? ''}`, `Confidence: ${a.confidence}`, `Decided by ${a.decision.decided_by} on ${day(a.decision.decided_at)}.`,
+  return [`## Verdict`, headline, `${first ? reasonText(first) : o.reasons[0] ?? ''}`, ...(a.strategy.brand_fit_hold ? [brandFitHoldLine(a)] : []), `Confidence: ${a.confidence}`, `Decided by ${a.decision.decided_by} on ${day(a.decision.decided_at)}.`,
     `Run mode: ${MODE_LABEL[a.mode]}. Run reference: ${a.runId}. Run version: ${a.version}.`,
     table(['Market', 'Verdict', 'In-market note'], a.markets.map((m) => [m.computed.market, m.decided, m.computed.secondary_note])),
     ...(o.exceptions.length ? [`Market exceptions: ${o.exceptions.map((e) => `${e.market} (${e.treatment})`).join('; ')}.`] : [])].join('\n\n');
@@ -154,7 +170,8 @@ export function buildVerdictReport(a: ReportInput): { title: string; output_id: 
     table(['Check not assessable', 'Why'], cov.not_assessable.map((c) => [c.name, c.reason])), ...a.markets.flatMap((m) => { const e = m.execution; return [`### ${e.market}: ${e.rating}`, e.basis, ...(e.declared_disagrees_with_evidence ? [`Note: the client says “${e.declared_enactment}”, which the public evidence does not support.`] : []),
     ...(e.drift_findings.length ? [table(['Finding', 'Rests on items'], e.drift_findings.map((f) => [f.finding, f.item_ids.join(', ')]))] : []),
     table(['Channel', 'Searched', 'Items found'], e.search_log_summary.map((s) => [s.channel, s.completed ? `Yes, ${day(s.last_searched_on)}` : s.searched ? 'Started, not completed' : 'No', s.items_found])), `Search covered the last ${SEARCH_PERIOD_MONTHS} months. ${e.spread.items} items across ${e.spread.channels} channels.${e.outside_window ? ` ${e.outside_window} older item${e.outside_window === 1 ? '' : 's'} kept on file and not counted.` : ''}`]; })];
-  const todo = [`## What to do`, ...a.markets.map((m) => `**${m.computed.market}: ${m.decided}.** ${ACTIONS[m.decided]}${m.overridden ? ` Reviewer changed this from ${m.computed.verdict}: ${m.reason}` : ''}`),
+  const todo = [`## What to do`, ...a.markets.map((m) => a.strategy.held ? `**${m.computed.market}: ${HELD_VERDICT}.** Record the brand-fit result first. No action follows from a verdict until then.`
+    : `**${m.computed.market}: ${m.decided}.** ${ACTIONS[m.decided]}${m.overridden ? ` Reviewer changed this from ${m.computed.verdict}: ${m.reason}` : ''}${m.earlier_decision !== undefined ? ` This follows the brand-fit result; the decision recorded before it was ${m.earlier_decision}.` : ''}`),
     d.proceeding.blocked ? `Proposition going forward: not yet chosen. ${d.proceeding.reason}` : `Proposition going forward: ${quoted(d.proceeding.proposition, false)} (${d.proceeding.source === 'incumbent' ? 'the existing strategy' : 'an approved alternative'}). ${d.proceeding.choice_reason ? `Reason: ${d.proceeding.choice_reason}` : ''}`.trim(),
     ...(!d.proceeding.blocked && d.proceeding.proposition.trim() !== d.blind_pick.trim() ? ['Finding: the option picked without knowing its origin is not the one going forward.'] : [])];
   if (a.turnaround) {
@@ -168,7 +185,8 @@ export function buildVerdictReport(a: ReportInput): { title: string; output_id: 
     `### 2. Our independent public research`, a.items.length ? table(['Item', 'Market', 'Channel', 'Published', 'Label', 'Source', 'Relates to'], a.items.map((i) => [i.id, i.market, i.channel, day(i.published_on), i.label, i.url, i.stance === 'not_assessed' ? 'not yet read against the strategy' : `${i.stance} “${i.element}”`])) : 'No public items were found.',
     `### 3. Our assessment`, a.markets.map((m) => `- ${m.computed.market}: ${m.computed.reasons.map(reasonText).join(' ')}`).join('\n'),
     'Decision record:',
-    table(['Market', 'Computed verdict', 'Decision', 'Stronger alternative'], a.markets.map((m) => [m.computed.market, m.computed.verdict, m.overridden ? `Overridden to ${m.decided}. Reason: ${m.reason ?? 'not recorded'}` : `Confirmed (${m.decided})`, m.computed.stronger_alternative ? 'Flagged' : 'Not flagged'])),
+    table(['Market', 'Computed verdict', 'Decision', 'Stronger alternative'], a.markets.map((m) => [m.computed.market, a.strategy.held ? `${HELD_VERDICT} (without the brand-fit result: ${m.computed.verdict})` : m.computed.verdict, m.earlier_decision !== undefined ? `${m.decided}, by the normal rule after the brand-fit result. Recorded before it: ${m.earlier_decision}` : m.overridden ? `Overridden to ${m.decided}. Reason: ${m.reason ?? 'not recorded'}` : a.strategy.held ? `Recorded before the brand-fit result (${m.decided})` : `Confirmed (${m.decided})`, m.computed.stronger_alternative ? 'Flagged' : 'Not flagged'])),
+    ...(a.strategy.brand_fit_hold ? [`Brand-fit result: ${a.strategy.brand_fit_hold.review ? `${a.strategy.brand_fit_hold.review.result}, recorded by ${a.strategy.brand_fit_hold.review.reviewed_by || 'Name not recorded'} on ${day(a.strategy.brand_fit_hold.review.reviewed_at ?? null)}. Reason: ${a.strategy.brand_fit_hold.review.reason.trim().replace(/[.\s]+$/, '')}.` : 'not yet recorded by the reviewer.'}`] : []),
     strongerAlternativeLine(a),
     `Picked without knowing its origin: ${quoted(d.blind_pick, false)} (${d.blind_pick_was_incumbent ? 'the existing strategy' : 'not the existing strategy'}), by ${d.blind_pick_by} on ${day(d.blind_pick_at)}. Going forward: ${d.proceeding.blocked ? 'not yet chosen' : `${quoted(d.proceeding.proposition, false)} (${d.proceeding.source === 'incumbent' ? 'the existing strategy' : 'an approved alternative'})`}. Decided by ${d.decided_by} on ${day(d.decided_at)}.`,
     `### What was missing`, a.missing.length ? a.missing.map((m) => `- ${m}`).join('\n') : '- Nothing recorded as missing.'];

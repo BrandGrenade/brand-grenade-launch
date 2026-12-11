@@ -4539,6 +4539,10 @@ export type Database = {
         Args: { _actor: string; _manifest: Json; _session: string }
         Returns: string
       }
+      bg_incumbent_record_brand_fit: {
+        Args: { p_reason: string; p_result: string; p_session_id: string }
+        Returns: string
+      }
       bg_incumbent_reveal: { Args: { p_session_id: string }; Returns: Json }
       bg_is_admin: { Args: { _uid: string }; Returns: boolean }
       bg_lookup_hub_client: {

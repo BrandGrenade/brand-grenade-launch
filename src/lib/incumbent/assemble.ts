@@ -5,7 +5,7 @@ import { comparatorsFromRun } from '../validate-run';
 import { recoverSavedStage } from '../saved-stage-records';
 import { buildIncumbentOutputs, buildVerdictReport, verdictPage, type Decision, type IncumbentRecord, type ItemWithLabel, type MarketDecision, type ReportInput } from './report';
 import { buildGuardrails, creativeWarning, guardrailCheckResult, headroomSection, turnaroundSection } from './mode-sections';
-import { executionFixFirst, declaredEnactment, draftOverall, executionRating, handover, marketVerdict, strategyResult, EXECUTION_NOT_ASSESSED, type CheckFinding, type Enactment, type SearchLogEntry, type StrategyResult, type Verdict } from './rules';
+import { BRAND_FIT_REVIEW_RESULTS, executionFixFirst, declaredEnactment, draftOverall, executionRating, handover, marketVerdict, strategyResult, EXECUTION_NOT_ASSESSED, type CheckFinding, type Enactment, type SearchLogEntry, type BrandFitReview, type StrategyResult, type Verdict } from './rules';
 
 type Row = Record<string, unknown>;
 export type IncumbentSource = { record: Row; items: Row[]; log: Row[]; ratings: Row[]; decisions: Row[]; names: Record<string, string>; stances?: Row[]; modeRows?: Row[] };
@@ -47,10 +47,15 @@ export function assembleIncumbent(a: { source: IncumbentSource; session: Row; ba
   const alternatives = comparatorsFromRun(session).filter((c) => c.smp.trim() !== statement.trim()).map((c) => ({ smp: c.smp, field_name: c.field_name, composite: c.composite }));
   const baseline = a.baseline ?? {};
   // The Incumbent's own saved Stage 13 verdict applies only when it is the proposition that went through Stage 13.
-  const s13 = session['stage_13_structured'] as Row | null;
-  const stage13Final = str(session['selected_smp']).trim() === statement && typeof s13?.['verdict'] === 'string' ? { verdict: str(s13['verdict']), section5_mode: (s13['section5_mode'] as string | null) ?? null } : null;
+  // Where the saved record is missing, the saved Stage 13 answer itself is read (no model call, nothing rescored).
+  let s13 = session['stage_13_structured'] as Row | null;
+  if (typeof s13?.['verdict'] !== 'string' && typeof session['stage_13_output'] === 'string' && session['stage_13_output']) s13 = recoverSavedStage('13', session['stage_13_output']) as Row | null;
+  const stage13Final = str(session['selected_smp']).trim() === statement && typeof s13?.['verdict'] === 'string' ? { verdict: str(s13['verdict']), section5_mode: ((s13['section5'] as Row | null)?.['mode'] as string | undefined) ?? (s13['section5_mode'] as string | null) ?? null } : null;
+  // The reviewer's brand-fit result belongs to one confirmed selection, like every other decision.
+  const reviewed = (session['checkpoint_c_confirmed_at'] ? latest(s.decisions, 'brand_fit_review', session['checkpoint_c_confirmed_at']) : null)?.['payload'] as Row | undefined;
+  const brandFitReview: BrandFitReview | null = reviewed && str(reviewed['result']) in BRAND_FIT_REVIEW_RESULTS ? { result: str(reviewed['result']) as BrandFitReview['result'], reason: str(reviewed['reason']), reviewed_by: name(s, reviewed['reviewed_by']), reviewed_at: str(reviewed['reviewed_at']) } : null;
   let strategy: StrategyResult | null = null, unresolved: string | null = null;
-  try { strategy = strategyResult({ baseline, bestAlternativeComposite: best, stage13Final }); }
+  try { strategy = strategyResult({ baseline, bestAlternativeComposite: best, stage13Final, brandFitReview }); }
   catch (e) { if (e instanceof Error && e.message.startsWith('INCUMBENT_VERDICT_RULE_UNRESOLVED')) unresolved = e.message; else throw e; }
 
   // What an item supports or contradicts is set by BG (adapter or reviewer), never by the pack: the latest recorded reading applies.
@@ -92,14 +97,21 @@ export function assembleIncumbent(a: { source: IncumbentSource; session: Row; ba
   let verdict_page: string | null = null, report: ReturnType<typeof buildVerdictReport> | null = null, outputs: ReturnType<typeof buildIncumbentOutputs> | null = null;
   if (strategy && reveal && decided) {
     const dm = (Array.isArray(decided['markets']) ? decided['markets'] : []) as { market: string; computed: Verdict; decided: Verdict; reason?: string | null }[];
-    const marketDecisions: MarketDecision[] = computed.flatMap((c, i) => { const d = dm.find((x) => x.market === c.market); return d ? [{ computed: c, execution: executions[i]!, decided: d.decided, overridden: d.decided !== d.computed, reason: d.reason?.trim() || null }] : []; });
+    // Once the reviewer has recorded the brand-fit result, the normal rule works the verdict out: where it now differs from
+    // what was computed when the decision was recorded, the rule's verdict stands and the earlier decision is kept on the record.
+    const afterReview = !!strategy.brand_fit_hold?.review;
+    const marketDecisions: MarketDecision[] = computed.flatMap((c, i) => { const d = dm.find((x) => x.market === c.market); if (!d) return [];
+      return afterReview && c.verdict !== d.computed ? [{ computed: c, execution: executions[i]!, decided: c.verdict, overridden: false, reason: null, earlier_decision: d.decided }] : [{ computed: c, execution: executions[i]!, decided: d.decided, overridden: d.decided !== d.computed, reason: d.reason?.trim() || null }]; });
+    const changed = marketDecisions.some((m) => m.earlier_decision !== undefined);
+    const redrafted = changed && marketDecisions.length ? draftOverall(marketDecisions.map((m) => ({ market: m.computed.market, verdict: m.decided }))) : null;
     const ov = (decided['overall'] ?? {}) as { position?: Decision['overall']['position']; drafted?: Decision['overall']['position']; reason?: string };
     const distinct = [...new Set(marketDecisions.map((m) => m.decided))];
     const governing: Verdict | null = distinct.length === 1 ? distinct[0]! : distinct.length ? null : EXECUTION_NOT_ASSESSED;
     const decision: Decision = {
       blind_pick: str(reveal['proposition']), blind_pick_at: str(reveal['selection_confirmed_at']), blind_pick_by: name(s, reveal['selected_by']), blind_pick_was_incumbent: reveal['was_incumbent'] === true,
       revealed_at: str(reveal['revealed_at']), revealed_by: name(s, reveal['revealed_by']), decided_by: name(s, decided['decided_by']), decided_at: str(decided['decided_at']),
-      overall: { position: ov.position ?? overallDraft!.position, drafted: ov.drafted ?? overallDraft!.position, amended: !!ov.position && ov.position !== ov.drafted, reasons: ov.reason?.trim() ? [ov.reason.trim()] : overallDraft!.reasons, exceptions: marketDecisions.filter((m) => m.decided === 'Replace' || m.decided === 'Insufficient evidence').map((m) => ({ market: m.computed.market, treatment: m.decided })) },
+      overall: redrafted ? { position: redrafted.position, drafted: redrafted.position, amended: false, reasons: redrafted.reasons, exceptions: marketDecisions.filter((m) => m.decided === 'Replace' || m.decided === 'Insufficient evidence').map((m) => ({ market: m.computed.market, treatment: m.decided })) }
+      : { position: ov.position ?? overallDraft!.position, drafted: ov.drafted ?? overallDraft!.position, amended: !!ov.position && ov.position !== ov.drafted, reasons: ov.reason?.trim() ? [ov.reason.trim()] : overallDraft!.reasons, exceptions: marketDecisions.filter((m) => m.decided === 'Replace' || m.decided === 'Insufficient evidence').map((m) => ({ market: m.computed.market, treatment: m.decided })) },
       governing_verdict: governing, proceeding: (decided['proceeding'] as Decision['proceeding'] | undefined) ?? handover({ verdict: governing, incumbent: statement }),
       stronger_alternative_decision: (decided['stronger_alternative_decision'] as string | null | undefined) ?? null,
     };
@@ -122,7 +134,7 @@ export function assembleIncumbent(a: { source: IncumbentSource; session: Row; ba
     guardrail_check: continued && typeof session['stage_15_output'] === 'string' && session['stage_15_output'] ? guardrailCheckResult(session['stage_15_output'] as string) : null,
     mode, guardrails, creative_warning: creativeWarning(turnaround), mode_summary_saved: mode === 'validate' || !!headroom || !!turnaround, assessment: a.assessment ?? null, references: (r['source_references'] ?? []) as unknown[],
     alternatives, card, record, markets, items, log, strategy, unresolved, executions, computed, overallDraft, strongest, best_alternative_composite: best, missing, confidence,
-    brand_fit_saved: !!a.baseline?.['13'], reveal: reveal ?? null, decision: decided ?? null, creative_continuation: continued ?? null, report, outputs, verdict_page,
+    brand_fit_saved: !!a.baseline?.['13'], held: strategy?.held === true, brand_fit_hold: strategy?.brand_fit_hold ?? null, reveal: reveal ?? null, decision: decided ?? null, creative_continuation: continued ?? null, report, outputs, verdict_page,
   };
 }
 export type IncumbentState = ReturnType<typeof assembleIncumbent>;

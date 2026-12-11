@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { stripDocumentMetadata } from "./strip-document-metadata";
+import { Stage13Schema, splitStructured, validateStructured } from "./structured-output";
 import fixture from "./fixtures/jlr-saved-evidence.json";
 import { recoverSavedStage, recoverStage12 } from "./saved-stage-records";
 import { resolveStructuredRecord, saveStructuredStage } from "./structured-stage-save";
@@ -78,3 +81,68 @@ describe("saved JLR evidence recovery", () => {
     expect((out.content as {record:{scores:{fame:{score:number}}[]}}).record.scores[0].fame.score).toBe(7);
   });
 });
+
+describe("Stage 13 structured record from the answer as Stage 13 writes it today (the three saved test runs)", () => {
+  const read = (n: string) => readFileSync(new URL(`./fixtures/stage13-saved-${n}.txt`, import.meta.url), "utf8");
+  const expected = { validate: { verdict: "CONFIRMED WITH ADJUSTMENTS — PROCEED", most: "historical_consistency", scores: [4,3,8,3,4,2], items: 10 }, headroom: { verdict: "HUMAN REVIEW REQUIRED", most: "historical_consistency", scores: [4,3,8,3,3,2], items: 9 }, turnaround: { verdict: "HUMAN REVIEW REQUIRED", most: "behavioural_capacity", scores: [4,3,8,2,3,4], items: 9 } } as const;
+  const keys = ["product_truth_alignment","audience_permission","tonal_compatibility","behavioural_capacity","cultural_authority","historical_consistency"] as const;
+  for (const [n, e] of Object.entries(expected)) {
+    it(`${n}: every saved score, the verdict, the forcing result and all six sections are captured, raw and cleaned`, () => {
+      for (const text of [read(n), stripDocumentMetadata(read(n))]) {
+        const r = recoverSavedStage("13", text) as Record<string, any>;
+        expect(Stage13Schema.safeParse(r).success).toBe(true);
+        expect(r).toMatchObject({ verdict: e.verdict, most_vulnerable: e.most, forcing_test: { triggered: true, verdict: "FORCING PROPOSITION" }, section5: { mode: "OPERATIONAL_REQUIREMENTS" } });
+        expect(keys.map(k => r.credibility[k].score)).toEqual([...e.scores]);
+        expect(r.section5.items).toHaveLength(e.items);
+        expect(r.adjustments).toHaveLength(5);
+        expect(r.commitments).toHaveLength(5);
+        for (const k of keys) expect(text).toContain(r.credibility[k].justification);
+      }
+    });
+  }
+  const block = (forcing: unknown) => JSON.stringify({ ...(recoverSavedStage("13", read("turnaround")) as object), recovery: undefined, forcing_test: forcing });
+  it("the failures seen on the three runs now save: a forcing test with missing parts is completed from Section 2B of the same answer", () => {
+    for (const forcing of [{ triggered: true }, { verdict: "FORCING PROPOSITION" }, { result: "FORCING PROPOSITION — conditional on a capital gate", path: "Verify the route first." }, { verdict: "FORCING PROPOSITION", reasoning: "Triggered by Behavioural Capacity 2." }, null]) {
+      const v = resolveStructuredRecord("13", block(forcing), read("turnaround"));
+      expect(v.error).toBeNull();
+      expect(v.structured).toMatchObject({ verdict: "HUMAN REVIEW REQUIRED", forcing_test: { triggered: true, verdict: "FORCING PROPOSITION" } });
+      expect(String((v.structured!["forcing_test"] as { path_or_reason: string }).path_or_reason).length).toBeGreaterThan(10);
+      expect(v.structured!["recovery"]).toBeUndefined();
+    }
+  });
+  it("a block that is missing or unusable falls back to the written answer; an unreadable answer stays an explicit error", () => {
+    expect(resolveStructuredRecord("13", null, read("validate")).structured).toMatchObject({ verdict: "CONFIRMED WITH ADJUSTMENTS — PROCEED", recovery: "saved_text" });
+    expect(resolveStructuredRecord("13", "not json", read("headroom")).structured).toMatchObject({ verdict: "HUMAN REVIEW REQUIRED" });
+    expect(resolveStructuredRecord("13", "{}", "Incomplete document")).toMatchObject({ structured: null });
+  });
+  it("a baseline scored in the block is kept when the rest is read from the written answer", () => {
+    const dim = { score: 6, justification: "Saved" };
+    const cp = { credibility: Object.fromEntries(keys.map(k => [k, dim])), most_vulnerable: "cultural_authority" };
+    const v = resolveStructuredRecord("13", JSON.stringify({ verdict: "broken", current_position: cp }), read("validate"), { current: { kind: "client", line: "Existing line", source: null, date: null } });
+    expect(v.structured).toMatchObject({ recovery: "saved_text", current_position: { status: "scored", line: "Existing line", most_vulnerable: "cultural_authority" } });
+  });
+  it("nothing is invented: a changed score line or a missing verdict returns no record", () => {
+    expect(recoverSavedStage("13", read("validate").replace("**Tonal Compatibility: 8/10**", "**Tonal Compatibility: high**"))).toBeNull();
+    expect(recoverSavedStage("13", read("turnaround").replace("**HUMAN REVIEW REQUIRED**", "**TO BE DECIDED**"))).toBeNull();
+  });
+});
+
+describe("Stage 13 answers returned live on 11 Dec, data block included (rerun of the three saved test runs, not saved to them)", () => {
+  const keys = ["product_truth_alignment","audience_permission","tonal_compatibility","behavioural_capacity","cultural_authority","historical_consistency"] as const;
+  for (const n of ["validate", "headroom", "turnaround"]) {
+    it(`${n}: the block as returned fails the old check; it now saves from the data block and agrees with the written answer`, () => {
+      const { text, block } = splitStructured(readFileSync(new URL(`./fixtures/stage13-rerun-${n}.txt`, import.meta.url), "utf8"));
+      expect(validateStructured("13", block).error).toContain("forcing_test");
+      const v = resolveStructuredRecord("13", block, text);
+      expect(v.error).toBeNull();
+      const r = v.structured as Record<string, any>, w = recoverSavedStage("13", text) as Record<string, any>;
+      expect(r["recovery"]).toBeUndefined();
+      expect(Stage13Schema.safeParse(r).success).toBe(true);
+      expect(w).not.toBeNull();
+      expect(keys.map(k => r.credibility[k].score)).toEqual(keys.map(k => w.credibility[k].score));
+      expect([r.verdict, r.most_vulnerable, r.forcing_test.verdict, r.section5.mode]).toEqual([w.verdict, w.most_vulnerable, w.forcing_test.verdict, w.section5.mode]);
+      expect(text).not.toContain("STRUCTURED_JSON");
+    });
+  }
+});
+

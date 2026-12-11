@@ -1,0 +1,101 @@
+## Stage 13 — Brand Fit Assessment: Infiniti UK
+
+### Section 1 — Brand Fit Verdict
+
+**HUMAN REVIEW REQUIRED**
+
+The proposition is tonally and strategically correct for Infiniti and is the brand owner's own confirmed global wording, but in the UK the second half of the claim — "the ownership experience" — currently has no operational vehicle to travel in. Infiniti exited the UK in 2020, has sold no new cars since, has no UK positioning, and supports a small and shrinking owner parc through a route that the supplied intelligence itself flags as believed but unverified. The claim is not false in principle; it is unsupported in this market until a distribution and after-sales decision is made, and that decision sits with Nissan at a moment of large losses, 20,000 job cuts and plant closures, with capital and leadership appetite explicitly unknown. This is therefore a gate above the brand function, not a brand judgement, and it must be taken by a named human owner before any downstream work proceeds.
+
+> The proposition does not fail on strategic merit; it fails on standing. Infiniti cannot promise hospitality in a market where it has no front door.
+
+### Evidence standing
+
+Separating what is known from what is assumed matters here more than usual. **Observed evidence**: the 2020 UK exit is public record; UK has no new buyers since 2020 and no tracking; US service is rated well while US sales fell 9% in 2025; products sit on shared Nissan platforms with acknowledged quality weaknesses and a limited electrified range. **Partner hypothesis only**: weak consideration may contribute to performance — this is untested and must not be read as cause. **Modelled interpretation**: the absence of UK sales is most plausibly a distribution and availability condition rather than a preference condition, since no UK consumer has had the opportunity to buy. **Supported conclusion**: no UK brand programme can create demand where there is no route to purchase; this is a commercial and distribution matter for the business planning team, not a brand fix. **Unresolved questions**: the actual after-sales route for existing UK owners, UK availability and pricing intentions, and whether any re-entry case exists at all.
+
+---
+
+### Section 2 — Credibility Dimension Scores
+
+**Product Truth Alignment: 4/10** — VC-Turbo is a genuine engineering proof point that supports a precision claim, but shared Nissan platforms, many shared high-volume parts, acknowledged quality weaknesses and a limited electrified range all work against "precision" as a product-level truth.
+
+**Audience Permission: 3/10** — There is a small, shrinking group of existing UK owners who may grant permission, no new buyers since 2020, and no tracking of any kind, so permission from the wider UK premium audience is unestablished rather than low.
+
+**Tonal Compatibility: 8/10** — A restrained, calm, considered and serious voice is a natural fit for both precision and thoughtful hospitality; this is the proposition's strongest asset.
+
+**Behavioural Capacity: 2/10** — Hospitality is delivered by people, premises and process, and in the UK Infiniti has none of its own; after-sales for existing owners is believed to run through Nissan or authorised repairers and has not even been verified.
+
+**Cultural Authority: 3/10** — Infiniti has held no UK positioning since 2020 and directs its attention to the US, China and the Middle East, so its authority to speak about Japanese hospitality in this market has lapsed; whether that territory is already held by another premium Japanese marque in UK minds is an open question the supplied intelligence does not answer and must not be assumed either way.
+
+**Historical Consistency: 4/10** — The wording is globally consistent and long-standing, which helps, but the 2020 UK exit is public record and withdrawal is the single least hospitable act a brand can perform in a market.
+
+**Most vulnerable credibility dimension: Behavioural Capacity (2/10).**
+
+---
+
+### Section 2B — Forcing Proposition Test
+
+Triggered by Behavioural Capacity at 2, Product Truth Alignment at 4 and Historical Consistency at 4.
+
+**Verdict: FORCING PROPOSITION — conditional on a capital gate.**
+
+The gap is not definitional. Nothing in Infiniti's model, ownership or category role contradicts precision or hospitality; the US evidence shows service rated well, which proves the behaviour is deliverable by this organisation when a network exists. The UK gap is one of presence, not of nature, and presence is buildable. The path is specific and sequenced: first, verify and formalise the existing after-sales route for the UK parc — named authorised repairers, parts availability, warranty handling, loan-car provision — and give it a single accountable owner; second, document and publish what is engineered specifically for Infiniti versus shared with Nissan, so "precision" rests on evidence rather than assertion, and close the acknowledged quality weaknesses on the existing parc; third, define the minimum viable UK service standard that would have to exist on day one of any return, and treat that standard, not a launch date, as the gate.
+
+The conditionality must be stated plainly. Steps one and two are within brand and after-sales control and can begin now. Step three requires Nissan capital at a moment when appetite is unknown. The claim can therefore pull the organisation forward against the existing owner base immediately, and against the wider UK market only if the commercial decision is taken.
+
+> This is a forcing proposition in the Avis sense for existing owners today, and a promise that cannot be made at all to new UK buyers until someone decides whether there is a UK business.
+
+---
+
+### Section 3 — Strategic Ownership Test
+
+**Can the brand OWN this territory?** Infiniti has a legitimate structural claim to Japanese precision and hospitality as Nissan's premium brand, and the wording is already the owner's confirmed global position, so ownership is not in dispute internally. In the UK, however, authority has decayed through five years of absence, and the supplied intelligence gives no basis to judge whether any competitor currently occupies the ground in British minds — that is a research question, not an assumption to be made here. Infiniti cannot defend a UK territory it does not currently occupy, and the honest position is that ownership must be re-established before it can be defended. Critically, the constraint that no Jaguar heritage or equity may be used removes any shortcut; there is no borrowed British premium meaning available.
+
+**Can the brand BEHAVE this proposition?** Only partially, and only for existing owners. Hospitality is an operational discipline — a named contact, a known parts route, a predictable service standard, a car when yours is in. The US rating demonstrates the organisation can do this. The UK cannot currently evidence any of it, and the route through Nissan or authorised repairers is flagged as believed rather than confirmed, which means the brand does not presently know whether it is behaving hospitably or not. Precision carries a second behavioural requirement: shared platforms and shared parts are commercially rational, but they make the claim dependent on demonstrable Infiniti-specific engineering and on closing the acknowledged quality weaknesses rather than on language.
+
+**Can the brand SUSTAIN this proposition?** Over five years, sustainability is a function of the parent's trajectory, not the proposition's quality. Large losses, 20,000 job cuts and plant closures create real risk that any UK commitment is reversed a second time, and a second withdrawal would make the hospitality claim permanently unusable in this market. A limited electrified range is a further five-year exposure in a market moving on regulation. The proposition is durable; Infiniti's ability to keep standing behind it in the UK is the variable, and it is currently unknown.
+
+---
+
+### Section 4 — Positioning Adjustments
+
+These adjustments protect the claim's forward pull. They change how it is earned and sequenced, not how far it reaches.
+
+**First, scope the claim to the existing UK owner parc before any market-facing use.** The supplied intelligence establishes a small, shrinking owner group and no new buyers since 2020; hospitality has an addressable audience there and nowhere else in the UK. Downstream stages must treat owner care, not acquisition, as the proving ground and must not write to a prospect audience that has no route to purchase.
+
+**Second, anchor "precision" to named, documented engineering rather than to the vehicle in general.** Shared Nissan platforms and shared high-volume parts are the governing product reality, and VC-Turbo is the available proof. Downstream work must reference specific engineering substance and must not make general build-quality assertions while quality weaknesses remain acknowledged.
+
+**Third, treat the 2020 exit as a fact to be addressed, not avoided.** It is public record, and a hospitality claim made in silence over a withdrawal reads as evasion. Downstream stages must be given an agreed, honest form of words about the exit and what has been in place for owners since, once that route is verified.
+
+**Fourth, install measurement before expression.** There is no UK tracking at all, which means no downstream claim can be validated and no underperformance can be attributed. Any brief issued after this stage must specify owner-level service and sentiment measures as a precondition of activity, not a reporting afterthought.
+
+**Fifth, hold "the ownership experience" as a conditional clause pending the capital gate.** The phrase commits Infiniti to infrastructure it does not have in this market. Downstream stages must flag every use of it for the human owner of the re-entry decision rather than treating it as approved language.
+
+> Scoping the claim to owners does not shrink it; it gives the forcing proposition a population it can actually be proved against.
+
+---
+
+### Section 5 — Operational Requirements to Earn the Claim
+
+- **Verify and document the actual after-sales route for the UK parc** — which repairers, what parts coverage, what warranty handling, what response times. Repairs Behavioural Capacity. Horizon: 0–3 months, and nothing downstream should proceed without it.
+- **Appoint a single named UK owner-care owner with authority over that route**, so that hospitality has an accountable human rather than a referral chain. Repairs Behavioural Capacity. Horizon: 3–6 months.
+- **Publish an owner-facing service standard** covering booking, parts lead times, loan-car provision and escalation, and report against it. Repairs Behavioural Capacity and Historical Consistency. Horizon: 6–12 months.
+- **Close the acknowledged quality weaknesses on the existing parc** through a funded remediation and recall-closure programme with reported completion rates. Repairs Product Truth Alignment. Horizon: 6–18 months.
+- **Document what is engineered specifically for Infiniti against what is shared with Nissan** — VC-Turbo, chassis and NVH work, interior specification — as a usable evidence base. Repairs Product Truth Alignment and Cultural Authority. Horizon: 6–12 months.
+- **Reinstate UK measurement**: an owner register, service satisfaction tracking and, if re-entry is contemplated, consideration tracking among the target premium audience. Repairs Audience Permission. Horizon: 3–9 months.
+- **Issue a direct, honest communication to existing UK owners acknowledging the 2020 exit and setting out the support arrangement**, as the first hospitable act in five years. Repairs Historical Consistency. Horizon: 0–6 months.
+- **Define the minimum viable UK network and service standard required at any re-entry**, and present it to the Nissan capital gate as the condition of using the claim with new buyers. Repairs Behavioural Capacity and Audience Permission. Horizon: 12–24 months.
+- **Set an electrified range plan sufficient for UK regulation across the five-year horizon**, without which the precision claim cannot survive the market it would re-enter. Repairs Product Truth Alignment. Horizon: 24–36 months.
+
+---
+
+### Section 6 — Strategic Commitments
+
+**Verify the UK owner support route within one quarter and make the finding public to owners.** The proposition promises hospitality through the ownership experience; Infiniti cannot keep a promise whose delivery mechanism it has not confirmed.
+
+**Fund and complete a quality remediation programme on the existing UK parc, with completion rates reported.** Precision expressed through the car is the first half of the claim, and acknowledged quality weaknesses contradict it directly at the point of ownership.
+
+**Operate a published UK service standard with a named accountable owner, measured monthly.** Hospitality is only observable as consistency, and consistency is only credible when it is measured and visible to the people receiving it.
+
+**Take the UK re-entry decision explicitly, at board level, with a stated minimum service standard attached — and record a decision either way within twelve months.** The claim's second half cannot be made to new buyers without a route to purchase, and an undecided market is more corrosive to a hospitality claim than an absent one.
+
+**Hold the proposition out of UK market-facing use until owner-level service measurement exists and reads positively for two consecutive quarters.** The brand has no tracking, and a hospitality claim unsupported by service evidence is the fastest route to amplifying the most vulnerable dimension.

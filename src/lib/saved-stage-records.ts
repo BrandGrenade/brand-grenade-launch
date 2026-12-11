@@ -2,6 +2,7 @@
 // Never generates, rescoring is forbidden, and unsupported formats fail closed.
 import { z } from "zod";
 import { parseStage10Scores, stripEmphasis } from "./stage12-filter";
+import { Stage13Schema } from "./structured-output";
 
 const nonempty = z.string().min(1);
 const dimension = z.object({ score: z.number().int().min(1).max(10), justification: nonempty });
@@ -107,27 +108,60 @@ export function recoverStage11(text: string): Record<string, unknown> | null {
   return { blocks: result, surviving_set: surviving.map(b=>b?.rewrite?.line ?? b?.smp), exposed_count: exposed, divergence_preserved: divergence.toUpperCase()==="YES", recovery: "saved_text" };
 }
 
+// Stage 13 is read in every layout the stage has actually written: "## Section 2" or "### Section 2 — …" headings,
+// "Label — 4/10. text" or "**Label: 4/10** — text" score lines, "VERDICT:" or bare verdict lines, "Verdict:" or "RESULT:" in 2B.
+const STAGE13_VERDICTS = "CONFIRMED WITH ADJUSTMENTS — PROCEED|CONFIRMED — PROCEED|HUMAN REVIEW REQUIRED|RETURN TO STAGE 12 — RESELECT SMP";
+const section13 = (t: string, n: string) => t.match(new RegExp(`^#{1,6}[ \\t]*Section[ \\t]+${n}\\b[^\\n]*\\n+([\\s\\S]*?)(?=\\n#{1,6}[ \\t]*Section[ \\t]+\\d|(?![\\s\\S]))`, "im"))?.[1]?.replace(/^---\s*$/gm, "").trim() ?? "";
+const paragraphs = (s: string) => s.split(/\n{2,}/).map(x => x.trim()).filter(x => x && !x.startsWith(">"));
+
+/** Section 4 paragraphs; where the adjustments are written with bold leads, an unmarked framing paragraph is not counted as one. */
+function adjustmentParagraphs(text: string): string[] {
+  const body = section13(text.replace(/\r\n/g, "\n"), "4");
+  // Adjustments written under their own sub-headings: each heading with the text beneath it is one adjustment.
+  const headed = body.split(/^#{1,6}[ \t]+/m).slice(1).map(x => x.split("\n").filter(l => !l.startsWith(">")).join("\n").trim()).filter(Boolean);
+  if (headed.length) return headed.map(p => stripEmphasis(p));
+  const raw = paragraphs(body);
+  const led = raw.filter(p => /^(?:[-*]|\d+\.)?[ \t]*\*\*/.test(p));
+  return (led.length ? led : raw).map(p => stripEmphasis(p));
+}
+
+/** The forcing-test result exactly as written in Section 2B; null when the section is absent or says it was not triggered. */
+export function readStage13Forcing(text: string): { verdict: "FORCING PROPOSITION" | "GENUINE MISMATCH"; path_or_reason: string } | null {
+  const forcing = section13(flat(text), "2B");
+  const v = forcing.match(/(?:Verdict|Result)[ \t]*:[ \t]*(FORCING PROPOSITION|GENUINE MISMATCH)/i)?.[1]?.toUpperCase();
+  return v ? { verdict: v as "FORCING PROPOSITION" | "GENUINE MISMATCH", path_or_reason: forcing } : null;
+}
+
 export function recoverStage13(text: string): Record<string, unknown> | null {
   const t = flat(text);
-  const section = (n: string) => t.match(new RegExp(`^## Section ${n}[^\\n]*\\n+([\\s\\S]*?)(?=\\n## Section |(?![\\s\\S]))`,"m"))?.[1]?.replace(/^---\s*$/gm, "").trim() ?? "";
+  const section = (n: string) => section13(t, n);
   const values = Object.fromEntries(credibility.map((k,i)=> {
-    const m = t.match(new RegExp(`^${credibilityLabels[i]}\\s*[—–]\\s*(\\d+)(?:\\/10)?\\.\\s*([^\\n]+)`,"im"));
-    return [k,{score:Number(m?.[1]),justification:m?.[2] ?? ""}];
+    // The score line, with its justification on the same line, or (where the score is a heading) in the paragraph under it.
+    const m = t.match(new RegExp(`^[ \\t]*(?:#{1,6}[ \\t]*|[-*>][ \\t]*)?${credibilityLabels[i]}[ \\t]*(?::|[—–-])[ \\t]*(\\d{1,2})(?:[ \\t]*\\/[ \\t]*10)?[ \\t]*(?:(?:[.:]|[—–-])[ \\t]*([^\\n]+)|\\.?[ \\t]*\\n+(?![#>|-])([^\\n]+))`,"im"));
+    return [k,{score:Number(m?.[1]),justification:(m?.[2] ?? m?.[3])?.trim() ?? ""}];
   }));
   if (!z.object(Object.fromEntries(credibility.map(k=>[k,dimension]))).safeParse(values).success) return null;
-  const verdict = section("1").match(/^(CONFIRMED WITH ADJUSTMENTS — PROCEED|CONFIRMED — PROCEED|HUMAN REVIEW REQUIRED|RETURN TO STAGE 12 — RESELECT SMP)\.?/m)?.[1];
-  const vulnerable = t.match(/most vulnerable credibility dimension is ([^:]+):/i)?.[1]?.trim();
-  const most = credibility[credibilityLabels.findIndex(s=>s===vulnerable)];
-  const forcing = section("2B");
-  const ownership = section("3").split(/### Can the brand (?:own this territory|behave this proposition|sustain this proposition)\?\s*/).slice(1).map(s=>s.trim());
-  if (!verdict || !most || ownership.length!==3 || !section("4") || !section("5") || !section("6")) return null;
-  if (forcing && !/Verdict:\s*(FORCING PROPOSITION|GENUINE MISMATCH)/.test(forcing)) return null;
-  return { verdict, verdict_reason: section("1").split(/\n\n/).slice(1).join("\n\n"), credibility: values, most_vulnerable: most,
-    forcing_test: forcing ? { triggered:true, verdict:forcing.match(/Verdict:\s*(FORCING PROPOSITION|GENUINE MISMATCH)/)?.[1], path_or_reason:forcing } : null,
+  const s1 = section("1");
+  const vm = s1.match(new RegExp(`^[ \\t>]*(?:(?:BRAND FIT )?VERDICT[ \\t]*[:—–-][ \\t]*)?(${STAGE13_VERDICTS})[^\\n]*`, "m"));
+  const verdict = vm?.[1];
+  const reason = vm ? s1.slice((vm.index ?? 0) + vm[0].length).split(/\n#{1,6}[ \t]/)[0]!.trim() : "";
+  const named = Array.from(t.matchAll(/most vulnerable(?: credibility)? dimension(?: is)?[ \t]*:?[ \t]*([A-Za-z ]+?)[ \t]*(?:[:(.,—–-]|$)/gim), m => credibilityLabels.findIndex(s => s.toLowerCase() === m[1]!.trim().toLowerCase())).find(i => i >= 0);
+  const most = named === undefined ? undefined : credibility[named];
+  const forcing = section("2B"), written = readStage13Forcing(t);
+  const ownership = section("3").split(/^[ \t]*(?:#{1,6}[ \t]*)?Can [^\n?]{1,60}?\b(?:own|behave|sustain)\b[^?\n]*\?[ \t]*/im).slice(1).map(s=>s.trim());
+  if (!verdict || !reason || !most || ownership.length!==3 || !section("4") || !section("5") || !section("6")) return null;
+  // A forcing section that names no result is only accepted when it says the test was not triggered.
+  if (forcing && !written && !/not triggered|not required|does not apply/i.test(forcing)) return null;
+  const record = { verdict, verdict_reason: reason, credibility: values, most_vulnerable: most,
+    forcing_test: written ? { triggered:true, ...written } : null,
     ownership:{ own:ownership[0],behave:ownership[1],sustain:ownership[2] },
-    adjustments: section("4").split(/\n\n/).map(s=>({what:s,why:s,downstream:""})),
-    section5:{mode:/Operational Requirements/i.test(t.match(/^## Section 5[^\n]*/m)?.[0] ?? "") ? "OPERATIONAL_REQUIREMENTS" : "GUARDRAILS",items:section("5").split(/\n/).filter(s=>s.startsWith("- ")).map(s=>({text:s.slice(2),dimension:null,horizon:null}))},
-    commitments:section("6").split(/\n\n/), recovery:"saved_text" };
+    adjustments: adjustmentParagraphs(text).map(s=>({what:s,why:s,downstream:""})),
+    section5:{mode:/Operational Requirements/i.test(t.match(/^#{1,6}[ \t]*Section[ \t]+5\b[^\n]*/im)?.[0] ?? "") ? "OPERATIONAL_REQUIREMENTS" : "GUARDRAILS",
+      items:section("5").split(/\n/).map(s=>s.trim()).filter(s=>/^(?:[-*]|\d+\.)[ \t]+/.test(s)).map(s=>{ const text = s.replace(/^(?:[-*]|\d+\.)[ \t]+/, "");
+        return {text,dimension:text.match(/\bRepairs[ \t]+([^.—–,]+?)[ \t]*(?:[.—–,]|$)/)?.[1] ?? null,horizon:text.match(/\bHorizon:[ \t]*(.+?)\.?$/)?.[1] ?? null}; })},
+    commitments:paragraphs(section("6")) };
+  // Fail closed: anything that is not a complete Stage 13 record is not returned.
+  return Stage13Schema.safeParse(record).success ? { ...record, recovery:"saved_text" } : null;
 }
 
 export function recoverSavedStage(stage: "10" | "11" | "13", text: string) {

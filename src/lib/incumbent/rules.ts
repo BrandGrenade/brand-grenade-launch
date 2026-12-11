@@ -109,36 +109,53 @@ export type ExecutionResult = ReturnType<typeof executionRating>;
 // ── Strategy result (run-level, from saved current-position records) ───────
 export const ADDED_REASON_CODES = ['STAGE11_ELIMINATED', 'STAGE11_REWRITE_REQUIRED', 'STAGE13_BRAND_FIT_FAILED', 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS'] as const;
 export type StrategyState = 'insufficient' | 'fail' | 'refresh' | 'pass';
+/** Every result Stage 13 can return. Each one still produces a report. */
+export const STAGE13_OUTCOMES = ['CONFIRMED — PROCEED', 'CONFIRMED WITH ADJUSTMENTS — PROCEED', 'HUMAN REVIEW REQUIRED', 'RETURN TO STAGE 12 — RESELECT SMP'] as const;
+export const STAGE13_HUMAN_REVIEW = 'HUMAN REVIEW REQUIRED' as const;
+/** Shown on the verdict line while Stage 13 on the existing strategy awaits the reviewer's brand-fit result. */
+export const HELD_VERDICT = 'Held: human review required' as const;
+/** The brand-fit results a reviewer can record on a held verdict, and the Stage 13 result each one stands for in the normal rule. */
+export const BRAND_FIT_REVIEW_RESULTS = { 'Brand fit confirmed': 'CONFIRMED — PROCEED', 'Brand fit confirmed with adjustments': 'CONFIRMED WITH ADJUSTMENTS — PROCEED', 'Brand fit failed': 'RETURN TO STAGE 12 — RESELECT SMP' } as const;
+export type BrandFitResult = keyof typeof BRAND_FIT_REVIEW_RESULTS;
+export type BrandFitReview = { result: BrandFitResult; reason: string; reviewed_by?: string | null; reviewed_at?: string | null };
+export type BrandFitHold = { stage13_verdict: typeof STAGE13_HUMAN_REVIEW; review: BrandFitReview | null };
 export type StrategyInput = {
   baseline: Record<string, unknown>; bestAlternativeComposite: number | null;
   /** Saved Stage 13 verdict on the Incumbent, when it has been through Stage 13 itself. */
   stage13Final?: { verdict: string; section5_mode?: string | null } | null;
+  /** The reviewer's recorded brand-fit result, read only when Stage 13 returned "human review required". */
+  brandFitReview?: BrandFitReview | null;
 };
-export function strategyResult(input: StrategyInput): { state: StrategyState; reasons: Reason[]; composite: number | null; stronger_alternative: null | { flag: typeof STRONGER_ALTERNATIVE_FLAG; margin: number; threshold: number } } {
+export function strategyResult(input: StrategyInput): { state: StrategyState; reasons: Reason[]; composite: number | null; stronger_alternative: null | { flag: typeof STRONGER_ALTERNATIVE_FLAG; margin: number; threshold: number }; held: boolean; brand_fit_hold: BrandFitHold | null } {
+  // Stage 13 "human review required" never stops the verdict: it is held until the reviewer records the brand-fit result,
+  // and that result then goes through the same rule as any other Stage 13 result. Nothing is guessed in between.
+  const review = input.brandFitReview && input.brandFitReview.result in BRAND_FIT_REVIEW_RESULTS && input.brandFitReview.reason?.trim() ? input.brandFitReview : null;
+  const hold: BrandFitHold | null = input.stage13Final?.verdict === STAGE13_HUMAN_REVIEW ? { stage13_verdict: STAGE13_HUMAN_REVIEW, review } : null;
+  const held = !!hold && !hold.review;
+  const stage13 = !hold ? input.stage13Final ?? null : hold.review ? { verdict: BRAND_FIT_REVIEW_RESULTS[hold.review.result] as string, section5_mode: input.stage13Final?.section5_mode ?? null, recorded_by_reviewer: true } : null;
   // One logic: Validate's existing rule decides. Below a minimum standard with no fatal crack is Refresh;
   // a fatal crack is Replace. The only additions are the listed Stage 11/13 outcomes Validate does not read.
   let existing: ReturnType<typeof validateVerdict> | null = null;
   try { existing = validateVerdict({ sourceKind: 'client', baseline: input.baseline, bestAlternativeComposite: input.bestAlternativeComposite }); }
   catch (e) { if (!(e instanceof Error) || !e.message.startsWith('VALIDATE_VERDICT_RULE_UNRESOLVED')) throw e; }
-  if (existing?.verdict === 'INSUFFICIENT EVIDENCE') return { state: 'insufficient', reasons: existing.reasons, composite: null, stronger_alternative: null };
+  if (existing?.verdict === 'INSUFFICIENT EVIDENCE') return { state: 'insufficient', reasons: existing.reasons, composite: null, stronger_alternative: null, held, brand_fit_hold: hold };
   const s10 = Stage10CurrentPositionSchema.parse(input.baseline['10']);
   const s11 = Stage11CurrentPositionSchema.parse(input.baseline['11']);
   const gap = input.bestAlternativeComposite === null ? null : Math.round((input.bestAlternativeComposite - s10.composite) * 10) / 10;
   const stronger = gap !== null && gap >= MATERIAL_MARGIN_POINTS ? { flag: STRONGER_ALTERNATIVE_FLAG, margin: gap, threshold: MATERIAL_MARGIN_POINTS } as const : null;
-  const done = (state: StrategyState, reasons: Reason[]) => ({ state, reasons, composite: s10.composite, stronger_alternative: stronger });
+  const done = (state: StrategyState, reasons: Reason[]) => ({ state, reasons, composite: s10.composite, stronger_alternative: stronger, held, brand_fit_hold: hold });
   // Replace: a fatal crack, or brand fit failed on the Incumbent's own saved Stage 13.
   const fail: Reason[] = existing?.verdict === 'REPLACE' ? [...existing.reasons] : [];
   const fatal = (['T1', 'T2', 'T3', 'T4'] as const).filter((k) => s11.tests[k].result === 'CRACKS');
   if (fatal.length && !fail.some((r) => r.code === 'FATAL_T1_T4_CRACK')) fail.push({ code: 'FATAL_T1_T4_CRACK', evidence: fatal.map((k) => ({ test: k, ...s11.tests[k] })) });
   // An elimination that rests only on the Stage 10 minimum standard is not a fatal crack.
   if (s11.verdict === 'ELIMINATED' && s11.fatal.some((f) => f !== 'STAGE10-FLOOR')) fail.push({ code: 'STAGE11_ELIMINATED', evidence: { verdict: s11.verdict, fatal: s11.fatal } });
-  if (input.stage13Final?.verdict === 'RETURN TO STAGE 12 — RESELECT SMP') fail.push({ code: 'STAGE13_BRAND_FIT_FAILED', evidence: input.stage13Final });
+  if (stage13?.verdict === 'RETURN TO STAGE 12 — RESELECT SMP') fail.push({ code: 'STAGE13_BRAND_FIT_FAILED', evidence: stage13 });
   if (fail.length) return done('fail', fail);
-  if (input.stage13Final?.verdict === 'HUMAN REVIEW REQUIRED') throw new Error(`INCUMBENT_VERDICT_RULE_UNRESOLVED: ${JSON.stringify({ stage13: input.stage13Final })}`);
   // Refresh: Validate's reason codes, plus the listed additions.
   const refresh: Reason[] = existing?.verdict === 'REFRESH' ? [...existing.reasons] : [];
   if (s11.verdict === 'REWRITTEN') refresh.push({ code: 'STAGE11_REWRITE_REQUIRED', evidence: { verdict: s11.verdict, rewrite: s11.rewrite } });
-  if (input.stage13Final?.verdict === 'CONFIRMED WITH ADJUSTMENTS — PROCEED' && input.stage13Final.section5_mode === 'OPERATIONAL_REQUIREMENTS') refresh.push({ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS', evidence: input.stage13Final });
+  if (stage13?.verdict === 'CONFIRMED WITH ADJUSTMENTS — PROCEED' && stage13.section5_mode === 'OPERATIONAL_REQUIREMENTS') refresh.push({ code: 'STAGE13_ADJUSTMENTS_BEYOND_GUARDRAILS', evidence: stage13 });
   if (refresh.length) return done('refresh', refresh);
   if (existing?.verdict === 'KEEP') return done('pass', existing.reasons);
   // Never guess a case Validate's rule does not cover.

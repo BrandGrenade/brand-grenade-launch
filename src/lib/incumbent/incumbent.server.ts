@@ -27,7 +27,7 @@ export async function loadIncumbentSource(sb: Sb, sessionId: string): Promise<In
   ]);
   for (const r of [items, log, ratings, decisions, stances, modeRows]) if (r.error) throw new Error(`INCUMBENT_EVIDENCE_READ_FAILED: ${r.error.message}`);
   const ids = new Set<string>([String(record.confirmed_by)]);
-  for (const d of decisions.data ?? []) { const p = d.payload as Row; for (const k of ['selected_by', 'revealed_by', 'decided_by', 'continued_by']) if (typeof p?.[k] === 'string') ids.add(p[k] as string); }
+  for (const d of decisions.data ?? []) { const p = d.payload as Row; for (const k of ['selected_by', 'revealed_by', 'decided_by', 'continued_by', 'reviewed_by']) if (typeof p?.[k] === 'string') ids.add(p[k] as string); }
   const names: Record<string, string> = {};
   // The caller has already passed the run's own access rules above; the names of the people who acted on it are then read server-side.
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
