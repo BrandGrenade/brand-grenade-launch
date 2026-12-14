@@ -25,7 +25,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { createSession } from "@/lib/stage1.functions";
 import { BriefModeChoice } from "@/components/BriefModeChoice";
 import { briefModeIsSet, draftFromMeta, emptyModeDraft, metaFromModeDraft, savedBriefRunPlan, type ModeDraft } from "@/lib/brief-mode";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SavedBriefModeDialog } from "@/components/SavedBriefModeDialog";
 import { useRunRegister } from "@/lib/run-register";
 import { ClientRunRegister } from "@/components/ClientRunRegister";
 import { Switch } from "@/components/ui/switch";
@@ -366,8 +367,7 @@ function Dashboard() {
         </div>
       </main>
 
-      <Dialog open={modeFor !== null} onOpenChange={(open) => { if (!open && !modeBusy) setModeFor(null); }}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[720px]">
+      <SavedBriefModeDialog open={modeFor !== null}>
           <DialogHeader>
             <DialogTitle>Choose the mode for {modeFor?.brand_name ?? "this brief"}</DialogTitle>
             <DialogDescription>
@@ -389,8 +389,7 @@ function Dashboard() {
               {modeBusy ? <><Spinner /> Starting…</> : "Save mode and run"}
             </button>
           </div>
-        </DialogContent>
-      </Dialog>
+      </SavedBriefModeDialog>
 
       <AlertDialog
         open={pendingLegacy !== null}
