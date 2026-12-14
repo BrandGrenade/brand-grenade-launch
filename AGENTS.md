@@ -41,4 +41,3 @@
 - Access classifies test copies from sessions.test_copy_of, lists them separately in test_runs and permits only explicit-ID reads; why: downstream latest/default selection must never pick a test over a production client run.
 - Hub Phase 2 score outputs (stage17/18/20) copy values verbatim from saved stage text or fields with source text and flag; anything not found exactly once is not_produced; why: no converted scores.
 - Non-Validate sign-off locks; resets archive selections, C checks snapshots, Stage 13 fences by confirmation; why: no mixed decisions.
-- A saved brief starts a run only through `savedBriefRunPlan` (src/lib/brief-mode.ts); the mode lives in `brief_fields.briefMeta` and Step 6, the dashboard and /brief share `BriefModeChoice`; why: no path may start a run without a chosen mode.
