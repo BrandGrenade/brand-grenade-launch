@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { BriefFields } from "@/lib/brief-schema";
 import { readHubContext, hubColumns, HUB_SYNC_MESSAGE } from "@/lib/hub/context";
 import { ProjectClient } from "@/components/ProjectClient";
+import { modeLabel, modeOfMeta } from "@/lib/brief-mode";
 
 export const PENDING_BRIEF_STORAGE_KEY = "brand-grenade:pending-saved-brief";
 
@@ -181,6 +182,9 @@ export function SavedBriefsSection({
                     Deal · {b.brief_fields.briefMeta.deal?.transactionType || "—"} · {(b.brief_fields.briefMeta.deal?.decisionQuestions ?? []).length} decision question(s)
                   </p>
                 )}
+                <p className="text-body-sm mt-1 text-text-secondary" data-testid="saved-brief-mode">
+                  Mode: {modeOfMeta(b.brief_fields?.briefMeta) ? modeLabel(modeOfMeta(b.brief_fields?.briefMeta)) : "not set — you will be asked when you run it"}
+                </p>
                 <p className="text-body-sm mt-3" style={{ color: "var(--color-text-tertiary)" }}>
                   Saved {fmt(b.created_at)}
                 </p>

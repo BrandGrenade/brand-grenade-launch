@@ -23,6 +23,9 @@ import {
 } from "@/components/SavedBriefsLibrary";
 import { supabase } from "@/integrations/supabase/client";
 import { createSession } from "@/lib/stage1.functions";
+import { BriefModeChoice } from "@/components/BriefModeChoice";
+import { briefModeIsSet, emptyModeDraft, metaFromModeDraft, savedBriefRunPlan, type ModeDraft } from "@/lib/brief-mode";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useRunRegister } from "@/lib/run-register";
 import { ClientRunRegister } from "@/components/ClientRunRegister";
 import { Switch } from "@/components/ui/switch";
@@ -119,6 +122,9 @@ function Dashboard() {
   const [page, setPage] = useState(0);
   const [pendingLegacy, setPendingLegacy] = useState<SavedBrief | null>(null);
   const [legacyRunning, setLegacyRunning] = useState(false);
+  const [modeFor, setModeFor] = useState<SavedBrief | null>(null);
+  const [modeDraft, setModeDraft] = useState<ModeDraft>(emptyModeDraft);
+  const [modeBusy, setModeBusy] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -167,6 +173,12 @@ function Dashboard() {
   };
 
   const handleLoadSavedBrief = (b: SavedBrief) => {
+    // No mode on the brief: ask for it first. Nothing starts until it is chosen.
+    if (!briefModeIsSet(b.brief_fields)) {
+      setModeDraft(emptyModeDraft());
+      setModeFor(b);
+      return;
+    }
     if (!b.brief_fields) {
       setPendingLegacy(b);
       return;
@@ -175,6 +187,43 @@ function Dashboard() {
       sessionStorage.setItem(PENDING_BRIEF_STORAGE_KEY, JSON.stringify(b));
     }
     navigate({ to: "/brief" });
+  };
+
+  const handleModeChosen = async () => {
+    const b = modeFor;
+    const chosen = metaFromModeDraft(modeDraft);
+    if (!b || !chosen.meta || modeBusy) return;
+    setModeBusy(true);
+    try {
+      if (b.brief_fields) {
+        // Keep the mode with the saved brief, then run it through the usual path.
+        const fields = { ...b.brief_fields, briefMeta: chosen.meta };
+        const { error } = await supabase.from("saved_briefs").update({ brief_fields: fields as unknown as never }).eq("brief_id", b.brief_id);
+        if (error) throw new Error("Could not save the mode on this brief. Nothing has started.");
+        sessionStorage.setItem(PENDING_BRIEF_STORAGE_KEY, JSON.stringify({ ...b, brief_fields: fields }));
+        setModeFor(null);
+        navigate({ to: "/brief" });
+        return;
+      }
+      const plan = savedBriefRunPlan({ briefTitle: "", brandName: b.brand_name, category: b.category, date: "", submittedBy: "", sections: {}, supportingMaterials: [], briefMeta: chosen.meta });
+      if (!plan.start) throw new Error("The mode fields are incomplete. Nothing has started.");
+      const { sessionId } = await createSessionFn({
+        data: {
+          hub: readHubContext(),
+          brandName: b.brand_name,
+          category: b.category || "Unspecified",
+          briefText: b.brief_text,
+          sourceBriefId: b.brief_id,
+          ...plan.fields,
+        },
+      });
+      setModeFor(null);
+      navigate({ to: "/pipeline", search: { session: sessionId } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to start run");
+    } finally {
+      setModeBusy(false);
+    }
   };
 
   const handleLegacyRun = async () => {
@@ -325,6 +374,30 @@ function Dashboard() {
           <SavedBriefsSection onLoad={handleLoadSavedBrief} />
         </div>
       </main>
+
+      <Dialog open={modeFor !== null} onOpenChange={(open) => { if (!open && !modeBusy) setModeFor(null); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[720px]">
+          <DialogHeader>
+            <DialogTitle>Choose the mode for {modeFor?.brand_name ?? "this brief"}</DialogTitle>
+            <DialogDescription>
+              This brief has no mode yet. Nothing starts until you choose one and click Run.
+            </DialogDescription>
+          </DialogHeader>
+          <BriefModeChoice idPrefix="loadrun" brand={modeFor?.brief_fields?.brandName || modeFor?.brand_name || ""} draft={modeDraft} onChange={setModeDraft} />
+          <div className="mt-2 flex justify-end gap-3">
+            <button type="button" disabled={modeBusy} onClick={() => setModeFor(null)}
+              className="inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-medium disabled:opacity-50"
+              style={{ border: "1px solid var(--color-border)", color: "var(--color-text-primary)" }}>
+              Cancel
+            </button>
+            <button type="button" disabled={modeBusy || !metaFromModeDraft(modeDraft).meta} onClick={handleModeChosen}
+              className="inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50"
+              style={{ backgroundColor: "#C81E1E", color: "#0A0908" }}>
+              {modeBusy ? <><Spinner /> Starting…</> : "Save mode and run"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog
         open={pendingLegacy !== null}

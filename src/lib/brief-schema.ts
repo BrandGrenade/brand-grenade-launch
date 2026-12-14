@@ -158,6 +158,8 @@ export type BriefMeta = {
   /** Validate mode details (Diagnostic path, Campaign brief type). */
   validate?: import("./validate-mode").ValidateBrief | null;
   exploration?: import('./exploration/modes').ExplorationBrief | null;
+  /** Headroom/Turnaround only: start the run as a test run (kept out of production lists). */
+  explorationTest?: boolean;
 };
 
 export type BriefVersion = {

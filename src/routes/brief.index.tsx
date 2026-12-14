@@ -5,7 +5,8 @@ import { readSavedRun } from '@/lib/run-links.functions';
 import { runPath } from '@/lib/run-links';
 import { useHubBrand } from "@/hooks/use-hub-brand";
 import { ValidateBriefSchema, type ValidateBrief } from "@/lib/validate-mode";
-import { DealFieldsSchema, linesToList, TRANSACTION_TYPES, DEAL_DEPTHS, sessionFieldsFromMeta } from "@/lib/deal-brief";
+import { DealFieldsSchema, linesToList, TRANSACTION_TYPES, DEAL_DEPTHS } from "@/lib/deal-brief";
+import { savedBriefRunPlan } from "@/lib/brief-mode";
 import { supabase } from "@/integrations/supabase/client";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -181,6 +182,7 @@ function BriefIntake() {
       setExplorationMode(m.exploration?.mode??null);
       setExploration(m.exploration??null);
       setExplorationValues(m.exploration?Object.fromEntries(Object.entries(m.exploration)):{});
+      setExplorationTest(!!m.exploration&&!!m.explorationTest);
       if (m.validate) setVf({ suppliedBy: m.validate.suppliedBy, derivationLabel: m.validate.derivationLabel ?? "Client-supplied", sourceQuote: m.validate.sourceQuote ?? "", currentTerritory: m.validate.currentTerritory, strategyOwner: m.validate.strategyOwner, strategyDate: m.validate.strategyDate ?? "", priorDecisions: m.validate.priorDecisions, knownThreats: m.validate.knownThreats, decisionQuestions: m.validate.decisionQuestions.join("\n"), evidenceStandard: m.validate.evidenceStandard });
       setRunMode(m.runMode ?? (m.briefType === "deal" ? "diagnostic" : "full"));
       setDealTx(m.deal?.transactionType ?? "");
@@ -220,10 +222,13 @@ function BriefIntake() {
       loadSavedBrief(b);
       return;
     }
-    const meta = sessionFieldsFromMeta(b.brief_fields.briefMeta);
-    if (!meta.ok) {
+    // A saved brief never starts a run without a chosen mode and its fields.
+    const meta = savedBriefRunPlan(b.brief_fields);
+    if (!meta.start) {
       applyBriefFields(b.brief_fields);
-      toast.message("This Deal brief is missing deal fields — complete them and click Submit.");
+      toast.message(meta.reason === "no-mode"
+        ? "No mode is set on this brief. Nothing has started — choose the Mode below the brief sections, then click Submit."
+        : "This brief's mode fields are incomplete. Nothing has started — complete them under Mode, then click Submit.");
       return;
     }
     setSubmitting(true);
@@ -269,6 +274,7 @@ function BriefIntake() {
       currentProposition: cp,
       validate: validateMode ? validateBriefOrNull() : null,
       exploration:explorationMode?exploration:null,
+      ...(explorationMode&&explorationTest?{explorationTest:true}:{}),
     };
   }
 

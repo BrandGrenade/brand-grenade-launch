@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState, useCallback } from "react";
 import { ArrowLeft, Plus, X } from "lucide-react";
@@ -42,10 +42,9 @@ import {
   BRIEF_SECTIONS,
   type BriefFields,
 } from "@/lib/brief-schema";
-import {
-  PENDING_BRIEF_STORAGE_KEY,
-  saveBrief,
-} from "@/components/SavedBriefsLibrary";
+import { saveBrief } from "@/components/SavedBriefsLibrary";
+import { BriefModeChoice } from "@/components/BriefModeChoice";
+import { emptyModeDraft, metaFromModeDraft, modeLabel, modeOfMeta, type ModeDraft } from "@/lib/brief-mode";
 
 export const Route = createFileRoute("/briefing-room/$id")({
   component: WorkspacePage,
@@ -71,7 +70,6 @@ function WorkspacePage() {
   const removeTruth = useServerFn(deleteBriefingTruth);
   const saveTension = useServerFn(saveHumanBriefingTension);
   const [truthBusy, setTruthBusy] = useState(false);
-  const navigate = useNavigate();
 
   const [ws, setWs] = useState<Ws | null>(null);
   const [brand, setBrand] = useState("");
@@ -85,6 +83,8 @@ function WorkspacePage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [approving, setApproving] = useState(false);
   const [ackGaps, setAckGaps] = useState(false);
+  const [modeDraft, setModeDraft] = useState<ModeDraft>(emptyModeDraft);
+  const [savedMode, setSavedMode] = useState<string | null>(null);
   // Item 2 — source-pill traceability. Clicking a "brief" / "evidence:<label>"
   // pill scrolls the matching intake block into view and flashes it.
   const [flashKey, setFlashKey] = useState<string | null>(null);
@@ -327,6 +327,12 @@ function WorkspacePage() {
       toast.error("Acknowledge the open gaps before handing off.");
       return;
     }
+    // The mode is required before anything is saved; approving never starts a run.
+    const chosen = metaFromModeDraft(modeDraft);
+    if (!chosen.meta) {
+      toast.error(chosen.missing);
+      return;
+    }
     setApproving(true);
     try {
       const { briefText, briefFields } = shippedBrief(preview.briefText, editedFields);
@@ -334,20 +340,15 @@ function WorkspacePage() {
         brandName: editedFields.brandName || brand,
         category: editedFields.category || category,
         briefText,
-        briefFields,
+        briefFields: { ...briefFields, briefMeta: chosen.meta },
         sourceWorkspaceId: id,
       });
-      if (!saved) {
-        setApproving(false);
-        return;
-      }
-      if (typeof window !== "undefined") {
-        sessionStorage.setItem(PENDING_BRIEF_STORAGE_KEY, JSON.stringify(saved));
-      }
-      toast.success("Handed off to Saved Briefs — review and run Stage 1.");
-      navigate({ to: "/brief" });
+      if (!saved) return;
+      setSavedMode(modeLabel(modeOfMeta(chosen.meta)));
+      toast.success("Saved to Saved Briefs with its mode. Nothing has started.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Handoff failed");
+    } finally {
       setApproving(false);
     }
   }
@@ -713,8 +714,8 @@ function WorkspacePage() {
           <div className="text-label text-text-secondary">STEP 6</div>
           <h2 className="text-h3 mt-1 text-text-primary">Approve → hand off to Saved Briefs</h2>
           <p className="text-body-sm mt-1 text-text-tertiary">
-            Lands the structured brief in your Saved Briefs library and opens it in the
-            structured editor. Review, then use the existing Save-and-Run to fire Stage 1.
+            Choose the mode, then approve. This saves the structured brief with its mode in
+            your Saved Briefs library. Nothing starts until you run it from Saved Briefs.
             The load-bearing tension rides in as an anchor block AND inside the barrier
             field — Stage 1 is instructed to preserve it verbatim in Section 2.
           </p>
@@ -764,18 +765,34 @@ function WorkspacePage() {
                   </span>
                 </label>
               )}
+              <div className="mt-4">
+                <BriefModeChoice
+                  idPrefix="step6"
+                  brand={editedFields?.brandName || brand}
+                  draft={modeDraft}
+                  onChange={(d) => { setModeDraft(d); setSavedMode(null); }}
+                />
+              </div>
+              {savedMode && (
+                <div role="status" className="mt-4 rounded-md p-3 text-body-sm text-text-primary" style={{ border: "1px solid var(--color-border)" }}>
+                  Saved to Saved Briefs as <strong>{savedMode}</strong>. No run has started.{" "}
+                  <Link to="/dashboard" className="underline">Go to Saved Briefs</Link> and click “Load and Run” when you want to start it.
+                </div>
+              )}
               <button
                 type="button"
                 onClick={approveAndHandOff}
                 disabled={
                   approving ||
+                  !!savedMode ||
                   !preview.ready ||
+                  !metaFromModeDraft(modeDraft).meta ||
                   (preview.gaps.length > 0 && !ackGaps)
                 }
                 className="mt-4 inline-flex h-10 items-center rounded-md px-5 text-[13px] font-semibold disabled:opacity-50"
                 style={{ backgroundColor: "#C81E1E", color: "#0A0908" }}
               >
-                {approving ? <><Spinner /> Handing off…</> : "Approve and hand off to Saved Briefs"}
+                {approving ? <><Spinner /> Saving…</> : "Approve and hand off to Saved Briefs"}
               </button>
             </div>
           )}
