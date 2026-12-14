@@ -104,3 +104,51 @@ export function savedBriefRunPlan(fields: BriefFields | null | undefined):
   if (!s.ok) return { start: false, reason: "incomplete" };
   return { start: true, mode, fields: { ...s.fields, ...(s.fields.exploration && fields?.briefMeta?.explorationTest ? { explorationTest: true } : {}) } };
 }
+
+/** The chooser filled in from a saved mode, so one saved brief can be run again in another mode. */
+export function draftFromMeta(meta: BriefMeta | null | undefined): ModeDraft {
+  const d = emptyModeDraft();
+  const mode = modeOfMeta(meta);
+  if (!meta || !mode) return d;
+  const cp = meta.currentProposition;
+  const v = meta.validate;
+  d.mode = mode;
+  d.runMode = mode === "campaign" || mode === "deal" ? (meta.runMode === "diagnostic" ? "diagnostic" : "full") : "diagnostic";
+  d.currentProp = cp?.line ?? v?.currentProposition ?? "";
+  d.currentPropSource = cp?.source ?? v?.source ?? "";
+  d.currentPropDate = cp?.date ?? v?.sourceDate ?? "";
+  if (mode === "deal" && meta.deal) {
+    d.deal = {
+      tx: meta.deal.transactionType, depth: meta.deal.depth, targets: meta.deal.targetBrands.join("\n"),
+      competitors: meta.deal.competitors.join("\n"), questions: meta.deal.decisionQuestions.join("\n"), date: meta.deal.decisionDate,
+    };
+  }
+  if (mode === "validate" && v) {
+    d.validate = {
+      suppliedBy: v.suppliedBy, derivationLabel: v.derivationLabel ?? "Client-supplied", sourceQuote: v.sourceQuote ?? "",
+      currentTerritory: v.currentTerritory, strategyOwner: v.strategyOwner, strategyDate: v.strategyDate ?? "",
+      priorDecisions: v.priorDecisions, knownThreats: v.knownThreats, decisionQuestions: v.decisionQuestions.join("\n"), evidenceStandard: v.evidenceStandard,
+    };
+  }
+  if ((mode === "turnaround" || mode === "headroom") && meta.exploration) {
+    const { mode: _m, ...rest } = meta.exploration; void _m;
+    d.exploration = { ...rest };
+    d.testRun = meta.explorationTest === true;
+  }
+  return d;
+}
+
+export type SavedBaseline = { id: string; proposition: string; version: number | null; market: string };
+
+/**
+ * The saved current position Turnaround and Headroom start from. `saved` is
+ * newest first. A choice that is still saved is kept; otherwise the newest
+ * one for the requested market, then the newest global one, is picked up.
+ * Null when the brand has no saved current position: the rule stands.
+ */
+export function autoBaselineId(saved: SavedBaseline[], chosen: string | null | undefined, market?: string | null): string | null {
+  if (chosen && saved.some((b) => b.id === chosen)) return chosen;
+  const m = market?.trim().toLowerCase();
+  const inMarket = m ? saved.find((b) => b.market.trim().toLowerCase() === m) : undefined;
+  return (inMarket ?? saved.find((b) => b.market.trim().toLowerCase() === "global") ?? (m ? undefined : saved[0]))?.id ?? null;
+}

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState, useCallback } from "react";
 import { ArrowLeft, Plus, X } from "lucide-react";
@@ -42,7 +42,7 @@ import {
   BRIEF_SECTIONS,
   type BriefFields,
 } from "@/lib/brief-schema";
-import { saveBrief } from "@/components/SavedBriefsLibrary";
+import { saveBrief, PENDING_BRIEF_STORAGE_KEY, type SavedBrief } from "@/components/SavedBriefsLibrary";
 import { BriefModeChoice } from "@/components/BriefModeChoice";
 import { emptyModeDraft, metaFromModeDraft, modeLabel, modeOfMeta, type ModeDraft } from "@/lib/brief-mode";
 
@@ -84,7 +84,9 @@ function WorkspacePage() {
   const [approving, setApproving] = useState(false);
   const [ackGaps, setAckGaps] = useState(false);
   const [modeDraft, setModeDraft] = useState<ModeDraft>(emptyModeDraft);
+  const navigate = useNavigate();
   const [savedMode, setSavedMode] = useState<string | null>(null);
+  const [savedBrief, setSavedBrief] = useState<SavedBrief | null>(null);
   // Item 2 — source-pill traceability. Clicking a "brief" / "evidence:<label>"
   // pill scrolls the matching intake block into view and flashes it.
   const [flashKey, setFlashKey] = useState<string | null>(null);
@@ -344,6 +346,7 @@ function WorkspacePage() {
         sourceWorkspaceId: id,
       });
       if (!saved) return;
+      setSavedBrief(saved);
       setSavedMode(modeLabel(modeOfMeta(chosen.meta)));
       toast.success("Saved to Saved Briefs with its mode. Nothing has started.");
     } catch (e) {
@@ -715,7 +718,7 @@ function WorkspacePage() {
           <h2 className="text-h3 mt-1 text-text-primary">Approve → hand off to Saved Briefs</h2>
           <p className="text-body-sm mt-1 text-text-tertiary">
             Choose the mode, then approve. This saves the structured brief with its mode in
-            your Saved Briefs library. Nothing starts until you run it from Saved Briefs.
+            your Saved Briefs library. Nothing starts until you click Run, here once it is saved or later from Saved Briefs.
             The load-bearing tension rides in as an anchor block AND inside the barrier
             field — Stage 1 is instructed to preserve it verbatim in Section 2.
           </p>
@@ -770,13 +773,29 @@ function WorkspacePage() {
                   idPrefix="step6"
                   brand={editedFields?.brandName || brand}
                   draft={modeDraft}
-                  onChange={(d) => { setModeDraft(d); setSavedMode(null); }}
+                  onChange={(d) => { setModeDraft(d); setSavedMode(null); setSavedBrief(null); }}
                 />
               </div>
               {savedMode && (
                 <div role="status" className="mt-4 rounded-md p-3 text-body-sm text-text-primary" style={{ border: "1px solid var(--color-border)" }}>
                   Saved to Saved Briefs as <strong>{savedMode}</strong>. No run has started.{" "}
-                  <Link to="/dashboard" className="underline">Go to Saved Briefs</Link> and click “Load and Run” when you want to start it.
+                  Start it now with the button below, or later from{" "}
+                  <Link to="/dashboard" className="underline">Saved Briefs</Link> with “Load and Run”.
+                  {savedBrief && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sessionStorage.setItem(PENDING_BRIEF_STORAGE_KEY, JSON.stringify(savedBrief));
+                          void navigate({ to: "/brief" });
+                        }}
+                        className="inline-flex h-10 items-center rounded-md px-5 text-[13px] font-semibold"
+                        style={{ backgroundColor: "#C81E1E", color: "#0A0908" }}
+                      >
+                        Run now as {savedMode}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
               <button

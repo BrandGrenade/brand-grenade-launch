@@ -24,7 +24,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { createSession } from "@/lib/stage1.functions";
 import { BriefModeChoice } from "@/components/BriefModeChoice";
-import { briefModeIsSet, emptyModeDraft, metaFromModeDraft, savedBriefRunPlan, type ModeDraft } from "@/lib/brief-mode";
+import { briefModeIsSet, draftFromMeta, emptyModeDraft, metaFromModeDraft, savedBriefRunPlan, type ModeDraft } from "@/lib/brief-mode";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useRunRegister } from "@/lib/run-register";
 import { ClientRunRegister } from "@/components/ClientRunRegister";
@@ -173,20 +173,11 @@ function Dashboard() {
   };
 
   const handleLoadSavedBrief = (b: SavedBrief) => {
-    // No mode on the brief: ask for it first. Nothing starts until it is chosen.
-    if (!briefModeIsSet(b.brief_fields)) {
-      setModeDraft(emptyModeDraft());
-      setModeFor(b);
-      return;
-    }
-    if (!b.brief_fields) {
-      setPendingLegacy(b);
-      return;
-    }
-    if (typeof window !== "undefined") {
-      sessionStorage.setItem(PENDING_BRIEF_STORAGE_KEY, JSON.stringify(b));
-    }
-    navigate({ to: "/brief" });
+    // Always confirm the mode first, filled in with the one saved on the brief,
+    // so the same brief can run as Validate and later as Turnaround or Headroom.
+    // Nothing starts until Run is clicked.
+    setModeDraft(draftFromMeta(b.brief_fields?.briefMeta));
+    setModeFor(b);
   };
 
   const handleModeChosen = async () => {
@@ -380,7 +371,9 @@ function Dashboard() {
           <DialogHeader>
             <DialogTitle>Choose the mode for {modeFor?.brand_name ?? "this brief"}</DialogTitle>
             <DialogDescription>
-              This brief has no mode yet. Nothing starts until you choose one and click Run.
+              {briefModeIsSet(modeFor?.brief_fields)
+                ? "This brief’s saved mode is shown below. Keep it or choose another. Nothing starts until you click Run."
+                : "This brief has no mode yet. Nothing starts until you choose one and click Run."}
             </DialogDescription>
           </DialogHeader>
           <BriefModeChoice idPrefix="loadrun" brand={modeFor?.brief_fields?.brandName || modeFor?.brand_name || ""} draft={modeDraft} onChange={setModeDraft} />

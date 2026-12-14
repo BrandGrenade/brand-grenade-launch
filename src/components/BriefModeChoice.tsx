@@ -32,7 +32,7 @@ export function BriefModeChoice({ brand, draft, onChange, idPrefix }: {
       {exploration && (
         <>
           <p className="text-body-sm" style={{ color: "var(--color-text-secondary)" }}>
-            {exploration === "turnaround" ? "Turnaround" : "Headroom"} starts from a saved current position for this brand. If the list below is empty, no current position has been saved for “{brand || "this brand"}” yet, and this mode cannot be saved or run for it.
+            {exploration === "turnaround" ? "Turnaround" : "Headroom"} starts from the current position saved for “{brand || "this brand"}” by its Validate run. It is picked up automatically below. If none is shown, run Validate on this brief first; this mode cannot be saved or run until then.
           </p>
           <ExplorationBriefFields mode={exploration} brand={brand} value={draft.exploration}
             onChange={(v) => set({ exploration: v })} />
