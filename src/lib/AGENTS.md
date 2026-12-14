@@ -1,1 +1,2 @@
 - Stage 13 save completes a half-filled `forcing_test` from Section 2B, then falls back to recoverStage13 (reads every layout in fixtures/stage13-*.txt); never by changing the Stage 13 instruction; why: model keys and layout vary.
+- Human Briefing Room tensions are one extra candidate (`source: "human input"`, `saveHumanBriefingTension`); `shippedBrief` in briefing-room-tension.ts keeps anchor, field 4 and brief_text identical; no Stage 1 prompt change; why: generated candidates stay intact.

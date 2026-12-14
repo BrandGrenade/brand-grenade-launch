@@ -219,6 +219,11 @@ export type CandidateTension = {
   collided_truth_indices: number[];
   frame: "problem" | "opportunity" | "both";
   why_it_matters: string;
+  /** Set only on a tension written or edited by the strategist. */
+  source?: "human input";
+  /** The generated wording a Step 5 edit started from, when there was one. */
+  edited_from?: string;
+  written_at?: string;
 };
 
 export type Step4Output = {

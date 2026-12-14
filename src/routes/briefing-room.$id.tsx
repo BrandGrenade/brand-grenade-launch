@@ -16,7 +16,16 @@ import {
   correctBriefingTruth,
   addBriefingTruth,
   deleteBriefingTruth,
+  saveHumanBriefingTension,
 } from "@/lib/briefing-room.functions";
+import {
+  anchoredTensionIn,
+  cleanTensionText,
+  extractAnchorBlock,
+  isHumanTension,
+  shippedBrief,
+  syncTensionEdit,
+} from "@/lib/briefing-room-tension";
 import type {
   Step1Output,
   Step2Output,
@@ -31,21 +40,12 @@ import { runPath } from '@/lib/run-links';
 import { Button } from '@/components/ui/button';
 import {
   BRIEF_SECTIONS,
-  composeBriefText,
   type BriefFields,
 } from "@/lib/brief-schema";
 import {
   PENDING_BRIEF_STORAGE_KEY,
   saveBrief,
 } from "@/components/SavedBriefsLibrary";
-
-const ANCHOR_END_MARKER = "=== END BRIEFING ROOM STRATEGIC ANCHOR ===";
-
-function extractAnchorBlock(briefText: string): string {
-  const idx = briefText.indexOf(ANCHOR_END_MARKER);
-  if (idx < 0) return "";
-  return briefText.slice(0, idx + ANCHOR_END_MARKER.length);
-}
 
 export const Route = createFileRoute("/briefing-room/$id")({
   component: WorkspacePage,
@@ -69,6 +69,7 @@ function WorkspacePage() {
   const correctTruth = useServerFn(correctBriefingTruth);
   const addTruth = useServerFn(addBriefingTruth);
   const removeTruth = useServerFn(deleteBriefingTruth);
+  const saveTension = useServerFn(saveHumanBriefingTension);
   const [truthBusy, setTruthBusy] = useState(false);
   const navigate = useNavigate();
 
@@ -265,6 +266,45 @@ function WorkspacePage() {
     }
   }
 
+  // Step 4: the strategist writes the tension. It becomes the selected one.
+  async function writeOwnTension(statement: string, whyItMatters: string): Promise<boolean> {
+    try {
+      const r = await saveTension({ data: { id, statement, whyItMatters } });
+      setWs((prev) =>
+        prev ? { ...prev, tensions: r.tensions, selected_tension_index: r.selected_tension_index } : prev,
+      );
+      // The Step 5 preview was built on the previous tension.
+      setPreview(null);
+      setEditedFields(null);
+      setAckGaps(false);
+      toast.success("Your tension is saved and selected.");
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the tension");
+      return false;
+    }
+  }
+
+  // Step 5: an edit to the anchored tension is saved, then written into the
+  // anchor block and field 4 together, so the brief that ships matches both.
+  async function editAnchoredTension(statement: string): Promise<boolean> {
+    if (!preview || !editedFields) return false;
+    try {
+      const r = await saveTension({ data: { id, statement, editSelected: true } });
+      setWs((prev) =>
+        prev ? { ...prev, tensions: r.tensions, selected_tension_index: r.selected_tension_index } : prev,
+      );
+      const synced = syncTensionEdit(preview.briefText, editedFields, statement);
+      setPreview({ ...preview, briefText: synced.briefText });
+      setEditedFields(synced.fields);
+      toast.success("Tension updated in the anchor, field 4 and the brief.");
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the tension");
+      return false;
+    }
+  }
+
   async function loadPreview() {
     setPreviewLoading(true);
     try {
@@ -289,14 +329,12 @@ function WorkspacePage() {
     }
     setApproving(true);
     try {
-      const anchor = extractAnchorBlock(preview.briefText);
-      const composed = composeBriefText(editedFields);
-      const briefText = anchor ? `${anchor}\n\n${composed}` : composed;
+      const { briefText, briefFields } = shippedBrief(preview.briefText, editedFields);
       const saved = await saveBrief({
         brandName: editedFields.brandName || brand,
         category: editedFields.category || category,
         briefText,
-        briefFields: editedFields,
+        briefFields,
         sourceWorkspaceId: id,
       });
       if (!saved) {
@@ -631,6 +669,7 @@ function WorkspacePage() {
               data={ws.tensions}
               selectedIndex={ws.selected_tension_index}
               onPick={pickTension}
+              onWriteOwn={writeOwnTension}
             />
           )}
         </StepCard>
@@ -651,6 +690,7 @@ function WorkspacePage() {
             <HandoffPreviewView
               preview={preview}
               fields={editedFields}
+              onTensionEdit={editAnchoredTension}
               onFieldChange={(key, value) =>
                 setEditedFields((prev) =>
                   prev
@@ -1323,58 +1363,138 @@ function Step4View(props: {
   data: Step4Output;
   selectedIndex: number | null;
   onPick: (i: number) => void;
+  onWriteOwn: (statement: string, whyItMatters: string) => Promise<boolean>;
 }) {
-  if (props.data.no_tension_flag) {
-    return (
-      <div
-        className="rounded-md p-4"
-        style={{ backgroundColor: "#0A0908", border: "1px solid #E5484D", color: "#E5484D" }}
-      >
-        <div className="text-label">NO TENSION YET</div>
-        <p className="text-body-sm mt-1">{props.data.no_tension_reason}</p>
-      </div>
-    );
-  }
+  const flagged = props.data.no_tension_flag;
   return (
-    <ul className="flex flex-col gap-3">
-      {props.data.candidate_tensions.map((c, i) => {
-        const selected = props.selectedIndex === i;
-        return (
-          <li
-            key={i}
-            className="rounded-md p-4"
-            style={{
-              backgroundColor: selected ? "#1C1A18" : "#1C1A18",
-              border: `1px solid ${selected ? "#C81E1E" : "#1C1A18"}`,
-            }}
-          >
-            <div className="text-label text-text-secondary">CANDIDATE #{i + 1}</div>
-            {/* Informational only — descends from the Step 1 frame. Deliberately
-                carries no hover, border, or button affordance. */}
-            <p
-              className="text-body-sm mt-1 text-text-tertiary"
-              style={{ cursor: "default" }}
+    <div className="flex flex-col gap-3">
+      {flagged && (
+        <div
+          className="rounded-md p-4"
+          style={{ backgroundColor: "#0A0908", border: "1px solid #E5484D", color: "#E5484D" }}
+        >
+          <div className="text-label">NO TENSION YET</div>
+          <p className="text-body-sm mt-1">{props.data.no_tension_reason}</p>
+        </div>
+      )}
+      <ul className="flex flex-col gap-3">
+        {props.data.candidate_tensions.map((c, i) => {
+          const human = isHumanTension(c);
+          if (flagged && !human) return null;
+          const selected = props.selectedIndex === i;
+          return (
+            <li
+              key={i}
+              data-testid={human ? "human-tension" : undefined}
+              className="rounded-md p-4"
+              style={{
+                backgroundColor: "#1C1A18",
+                border: `1px solid ${selected ? "#C81E1E" : "#1C1A18"}`,
+              }}
             >
-              Descended from Step 1 frame:{" "}
-              {c.frame === "both" ? "both frames" : `real ${c.frame}`}
-            </p>
+              <div className="text-label text-text-secondary">
+                {human ? "YOUR TENSION · SOURCE: HUMAN INPUT" : `CANDIDATE #${i + 1}`}
+              </div>
+              {/* Informational only — descends from the Step 1 frame. Deliberately
+                  carries no hover, border, or button affordance. */}
+              {!human && (
+                <p className="text-body-sm mt-1 text-text-tertiary" style={{ cursor: "default" }}>
+                  Descended from Step 1 frame:{" "}
+                  {c.frame === "both" ? "both frames" : `real ${c.frame}`}
+                </p>
+              )}
 
-            <p className="text-body mt-2 text-text-primary">{c.statement}</p>
-            <p className="text-body-sm mt-2 italic text-text-secondary">{c.why_it_matters}</p>
-            <p className="text-body-sm mt-2 text-text-tertiary">
-              Collides truths #{c.collided_truth_indices.join(", #")}
-            </p>
-            <button
-              type="button"
-              onClick={() => props.onPick(i)}
-              className="mt-3 text-body-sm text-primary hover:opacity-80"
-            >
-              {selected ? "✓ Selected as the load-bearing tension" : "Select this tension"}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+              <p className="text-body mt-2 text-text-primary">{c.statement}</p>
+              <p className="text-body-sm mt-2 italic text-text-secondary">{c.why_it_matters}</p>
+              {c.collided_truth_indices.length > 0 && (
+                <p className="text-body-sm mt-2 text-text-tertiary">
+                  Collides truths #{c.collided_truth_indices.join(", #")}
+                </p>
+              )}
+              {human && c.edited_from && (
+                <p className="text-body-sm mt-2 text-text-tertiary">
+                  Edited from the generated wording: “{c.edited_from}”
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => props.onPick(i)}
+                className="mt-3 text-body-sm text-primary hover:opacity-80"
+              >
+                {selected ? "✓ Selected as the load-bearing tension" : "Select this tension"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <WriteOwnTension
+        existing={props.data.candidate_tensions.find((c) => isHumanTension(c)) ?? null}
+        onSave={props.onWriteOwn}
+      />
+    </div>
+  );
+}
+
+function WriteOwnTension(props: {
+  existing: { statement: string; why_it_matters: string } | null;
+  onSave: (statement: string, whyItMatters: string) => Promise<boolean>;
+}) {
+  const [statement, setStatement] = useState(props.existing?.statement ?? "");
+  const [why, setWhy] = useState(props.existing?.why_it_matters ?? "");
+  const [saving, setSaving] = useState(false);
+  const existingStatement = props.existing?.statement ?? "";
+  const existingWhy = props.existing?.why_it_matters ?? "";
+  useEffect(() => {
+    setStatement(existingStatement);
+    setWhy(existingWhy);
+  }, [existingStatement, existingWhy]);
+  const ready = cleanTensionText(statement).length >= 3 && cleanTensionText(why).length >= 3;
+  const changed =
+    cleanTensionText(statement) !== existingStatement || cleanTensionText(why) !== existingWhy;
+  return (
+    <div
+      className="rounded-md p-4"
+      style={{ backgroundColor: "#0A0908", border: "1px dashed #8B8680" }}
+    >
+      <div className="text-label text-text-secondary">WRITE YOUR OWN TENSION</div>
+      <p className="text-body-sm mt-1 text-text-tertiary">
+        Saving makes this the selected tension, marked source “human input”. It rides into
+        Stage 1 word for word. The generated candidates are kept as they are.
+      </p>
+      <label htmlFor="own-tension" className="text-body-sm mt-3 block text-text-secondary">
+        Tension
+      </label>
+      <textarea
+        id="own-tension"
+        value={statement}
+        onChange={(e) => setStatement(e.target.value)}
+        className="input-base mt-1 w-full p-2 text-body-sm text-text-primary"
+        style={{ minHeight: 90, lineHeight: 1.55 }}
+        maxLength={4000}
+      />
+      <label htmlFor="own-tension-why" className="text-body-sm mt-3 block text-text-secondary">
+        Why it matters
+      </label>
+      <textarea
+        id="own-tension-why"
+        value={why}
+        onChange={(e) => setWhy(e.target.value)}
+        className="input-base mt-1 w-full p-2 text-body-sm text-text-primary"
+        style={{ minHeight: 70, lineHeight: 1.55 }}
+        maxLength={4000}
+      />
+      <Button
+        className="mt-3"
+        disabled={!ready || !changed || saving}
+        onClick={async () => {
+          setSaving(true);
+          await props.onSave(statement, why);
+          setSaving(false);
+        }}
+      >
+        {saving ? "Saving…" : props.existing ? "Save changes to your tension" : "Save as the selected tension"}
+      </Button>
+    </div>
   );
 }
 
@@ -1450,12 +1570,22 @@ function HandoffPreviewView({
   preview,
   fields,
   onFieldChange,
+  onTensionEdit,
 }: {
   preview: HandoffPayload;
   fields: BriefFields;
   onFieldChange: (key: string, value: string) => void;
+  onTensionEdit: (statement: string) => Promise<boolean>;
 }) {
   const [showBrief, setShowBrief] = useState(false);
+  const anchored = anchoredTensionIn(extractAnchorBlock(preview.briefText));
+  const [draft, setDraft] = useState(anchored ?? "");
+  const [savingTension, setSavingTension] = useState(false);
+  useEffect(() => {
+    setDraft(anchored ?? "");
+  }, [anchored]);
+  const draftClean = cleanTensionText(draft);
+  const tensionChanged = anchored !== null && draftClean !== anchored;
   return (
     <div className="flex flex-col gap-3">
       <div
@@ -1465,9 +1595,47 @@ function HandoffPreviewView({
         <div className="text-label" style={{ color: "#E5484D" }}>
           ANCHORED TENSION (rides into Stage 1 verbatim)
         </div>
-        <p className="text-body mt-2 text-text-primary whitespace-pre-wrap">
-          {extractAnchoredTension(preview.briefText) ?? "(none — no-tension flag preserved)"}
-        </p>
+        {anchored === null ? (
+          <p className="text-body mt-2 text-text-primary whitespace-pre-wrap">
+            (none — no-tension flag preserved. To set one, use “Write your own tension” in Step 4.)
+          </p>
+        ) : (
+          <>
+            <textarea
+              aria-label="Anchored tension"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              className="input-base mt-2 w-full p-2 text-body text-text-primary"
+              style={{ minHeight: 90, lineHeight: 1.55 }}
+              maxLength={4000}
+            />
+            <p className="text-body-sm mt-1 text-text-tertiary">
+              Editable. Saving an edit updates the load-bearing tension in field 4 and the
+              brief that ships to Stage 1, so all three match. It is marked source “human input”.
+            </p>
+            {tensionChanged && (
+              <div className="mt-2 flex items-center gap-3">
+                <Button
+                  disabled={draftClean.length < 3 || savingTension}
+                  onClick={async () => {
+                    setSavingTension(true);
+                    await onTensionEdit(draft);
+                    setSavingTension(false);
+                  }}
+                >
+                  {savingTension ? "Saving…" : "Save tension edit"}
+                </Button>
+                <button
+                  type="button"
+                  className="text-body-sm text-text-tertiary hover:opacity-80"
+                  onClick={() => setDraft(anchored)}
+                >
+                  Discard
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       <p className="text-body-sm text-text-tertiary">
@@ -1498,14 +1666,11 @@ function HandoffPreviewView({
       </button>
       {showBrief && (
         <pre
+          data-testid="shipped-brief-text"
           className="mt-1 max-h-[420px] overflow-auto rounded-md p-3 text-[13px] leading-[1.55] whitespace-pre-wrap"
           style={{ backgroundColor: "#0A0908", border: "1px solid #1C1A18", color: "#EDE8E0" }}
         >
-          {(() => {
-            const anchor = extractAnchorBlock(preview.briefText);
-            const composed = composeBriefText(fields);
-            return anchor ? `${anchor}\n\n${composed}` : composed;
-          })()}
+          {shippedBrief(preview.briefText, fields).briefText}
         </pre>
       )}
     </div>
@@ -1536,11 +1701,4 @@ function EditableMiniField({
       />
     </div>
   );
-}
-
-function extractAnchoredTension(briefText: string): string | null {
-  const m = briefText.match(
-    /ANCHORED TENSION[^:\n]*:[^\n]*\n\s{2,}(.+?)(?:\n\s{2,}Frame:|\n\s*\n|\n===)/s,
-  );
-  return m ? m[1].trim() : null;
 }

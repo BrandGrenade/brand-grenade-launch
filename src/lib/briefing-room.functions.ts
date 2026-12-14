@@ -26,6 +26,11 @@ import {
   type WorkspaceForHandoff,
 } from "./briefing-room-handoff";
 import type { PrebriefForBriefingRoom } from "./intelligence/prebrief-text";
+import {
+  selectedTension as pickSelectedTension,
+  withEditedSelectedTension,
+  withHumanTension,
+} from "./briefing-room-tension";
 
 const EvidenceSchema = z.object({
   label: z.string().max(200).default(""),
@@ -263,6 +268,48 @@ export const setBriefingSelections = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+/**
+ * The strategist writes the tension (Step 4) or edits the anchored one
+ * (Step 5). It is saved beside the generated candidates, marked source
+ * "human input", and becomes the selected tension. Generated candidates are
+ * never changed.
+ */
+export const saveHumanBriefingTension = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        statement: z.string().trim().min(3).max(4000),
+        whyItMatters: z.string().trim().max(4000).default(""),
+        /** Step 5: edit the selected tension, keeping its "why it matters". */
+        editSelected: z.boolean().default(false),
+      })
+      .parse(i),
+  )
+  .handler(async ({ data, context }) => {
+    const ws = await loadWorkspace(data.id, context.userId!);
+    assertWorkspaceUnlocked(ws as never);
+    if (!ws.tensions) throw new Error("Run Step 4 first.");
+    const frame = (["problem", "opportunity", "both"] as const).find((f) => f === ws.selected_frame) ?? "both";
+    const writtenAt = new Date().toISOString();
+    const next = data.editSelected
+      ? withEditedSelectedTension(ws.tensions, ws.selected_tension_index, data.statement, frame, writtenAt)
+      : withHumanTension(ws.tensions, { statement: data.statement, whyItMatters: data.whyItMatters, frame, writtenAt });
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("briefing_room_workspaces")
+      .update({
+        version_reason: data.editSelected ? "human input: tension edited at Step 5" : "human input: tension written at Step 4",
+        version_actor: context.userId,
+        tensions: next.tensions,
+        selected_tension_index: next.index,
+      } as never)
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { tensions: next.tensions, selected_tension_index: next.index };
   });
 
 // ─── STEP RUNNERS ────────────────────────────────────────────────────
@@ -593,12 +640,7 @@ export async function synthesiseAllFields(args: {
         .join("\n\n")
     : "(no raw research documents supplied)";
 
-  const selectedTension =
-    args.tensions &&
-    !args.tensions.no_tension_flag &&
-    typeof args.selectedTensionIndex === "number"
-      ? args.tensions.candidate_tensions[args.selectedTensionIndex] ?? null
-      : null;
+  const selectedTension = pickSelectedTension(args.tensions, args.selectedTensionIndex);
 
   const rawBriefTrimmed = args.rawBrief.length > 30_000
     ? args.rawBrief.slice(0, 30_000) + "\n[…truncated…]"

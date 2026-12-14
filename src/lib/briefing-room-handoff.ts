@@ -26,6 +26,7 @@ import type {
   Truth,
 } from "./briefing-room-prompts";
 import type { PrebriefForBriefingRoom } from "./intelligence/prebrief-text";
+import { HUMAN_SOURCE_LINE, isHumanTension, selectedTension } from "./briefing-room-tension";
 import {
   extractRecommendedTerritoryFromPrebrief,
   territoryAnchorLines,
@@ -172,11 +173,9 @@ export function buildHandoffPayload(ws: WorkspaceForHandoff): HandoffPayload {
   if (ws.diagnosis && !ws.selected_frame)
     blockers.push("A frame (problem / opportunity / both) must be selected in Step 1.");
 
-  const tensionSelected =
-    ws.tensions &&
-    !ws.tensions.no_tension_flag &&
-    typeof ws.selected_tension_index === "number" &&
-    ws.tensions.candidate_tensions[ws.selected_tension_index];
+  // A human-written tension stands even when the generated search found none.
+  const tensionSelected = selectedTension(ws.tensions, ws.selected_tension_index);
+  const noTension = !!ws.tensions?.no_tension_flag && !tensionSelected;
 
   if (ws.tensions && !ws.tensions.no_tension_flag && !tensionSelected)
     blockers.push("A candidate tension must be selected in Step 4.");
@@ -191,7 +190,7 @@ export function buildHandoffPayload(ws: WorkspaceForHandoff): HandoffPayload {
     gaps.push(`Missing truth-type: ${t} (no entries captured).`);
   }
   for (const g of ws.diagnosis?.gaps ?? []) gaps.push(`Step 1 gap: ${g}`);
-  if (ws.tensions?.no_tension_flag) {
+  if (noTension && ws.tensions) {
     gaps.push(
       `Step 4 no-tension flag: ${ws.tensions.no_tension_reason || "No genuine tension emerged from the supplied material."}`,
     );
@@ -229,12 +228,13 @@ export function buildHandoffPayload(ws: WorkspaceForHandoff): HandoffPayload {
     anchorLines.push("");
   }
   if (tensionSelected) {
-    const t = ws.tensions!.candidate_tensions[ws.selected_tension_index!];
+    const t = tensionSelected;
     anchorLines.push(
       "ANCHORED TENSION (load-bearing — Stage 1 Section 2 MUST preserve this in a recognisable form; no substitution, no dilution):",
     );
     anchorLines.push(`  ${t.statement}`);
     anchorLines.push(`  Frame: ${t.frame} | Why it matters: ${t.why_it_matters}`);
+    if (isHumanTension(t)) anchorLines.push(HUMAN_SOURCE_LINE);
     anchorLines.push("");
   } else if (ws.tensions?.no_tension_flag) {
     anchorLines.push("ANCHORED TENSION: NONE — Step 4 no-tension flag raised.");
@@ -329,13 +329,14 @@ export function buildHandoffPayload(ws: WorkspaceForHandoff): HandoffPayload {
     }
   }
   if (tensionSelected) {
-    const t = ws.tensions!.candidate_tensions[ws.selected_tension_index!];
+    const t = tensionSelected;
     barrierParts.push("");
     barrierParts.push(
       "LOAD-BEARING TENSION — PRESERVE VERBATIM (Stage 1 Section 2 must retain this tension; do not rewrite it into a different collision):",
     );
     barrierParts.push(`  "${t.statement}"`);
     barrierParts.push(`  Why it matters: ${t.why_it_matters}`);
+    if (isHumanTension(t)) barrierParts.push(HUMAN_SOURCE_LINE);
   } else if (ws.tensions?.no_tension_flag) {
     barrierParts.push("");
     barrierParts.push(
