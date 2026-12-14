@@ -6,7 +6,8 @@ export function SavedBriefModeDialog({ open, children }: { open: boolean; childr
   return (
     <Dialog open={open}>
       <DialogContent
-        className="max-h-[85vh] overflow-y-auto sm:max-w-[720px] [&>button]:hidden"
+        className="z-[301] max-h-[85vh] overflow-y-auto sm:max-w-[720px] [&>button]:hidden"
+        overlayClassName="z-[300]"
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => event.preventDefault()}
       >
