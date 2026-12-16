@@ -5,6 +5,8 @@
 //   to the sessions.retry_status column (consumed by the pipeline right panel).
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { resolveModel, effortConfig, MIGRATION_ACTIVE, type Effort } from "./model-policy";
+import { startLivenessBeat } from "./stage-liveness.server";
+import { consumeAmendment, type AmendmentMap } from "./stage-retry-notes";
 import { isDealFramedStage, DEAL_CONTEXT_MARKER, buildDealContext, type DealRow } from "./deal-brief";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
@@ -197,10 +199,12 @@ async function clearAmendment(sessionId: string | undefined, key: string | undef
       .single();
     const map = { ...((data?.stage_amendments ?? {}) as Record<string, AmendmentEntry>) };
     if (!(key in map)) return;
-    delete map[key];
+    // Stage 9 keeps a copy until its output is saved, so a retry after a
+    // failure runs with the same note (see stage-retry-notes.ts).
+    const next = consumeAmendment(map as AmendmentMap, key);
     await supabaseAdmin
       .from("sessions")
-      .update({ stage_amendments: map as never })
+      .update({ stage_amendments: next as never })
       .eq("id", sessionId);
   } catch {
     // best-effort
@@ -458,6 +462,9 @@ export async function* streamClaude(args: CallClaudeArgs): AsyncGenerator<string
   let __telemetryChars = 0;
   let __telemetryFailed = false;
   let __telemetryError = "";
+  // Proof of life while the model thinks: without it a long silent call looks
+  // like a lost worker to the stall reclaimer.
+  const __stopLivenessBeat = startLivenessBeat(args.sessionId);
   try {
 
   type StreamAttemptResult = { chars: number; stopReason: string | null; sawMessageStop: boolean };
@@ -616,6 +623,7 @@ export async function* streamClaude(args: CallClaudeArgs): AsyncGenerator<string
     if (!__telemetryError) __telemetryError = e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200);
     throw e;
   } finally {
+    __stopLivenessBeat();
     const __dur = Date.now() - __telemetryStart;
     console.log(
       `[TELEMETRY] stage=${__telemetryLabel} session=${__telemetrySession} event=end status=${__telemetryFailed ? "FAIL" : "PASS"} duration_ms=${__dur} chars=${__telemetryChars}${__telemetryFailed ? ` error="${__telemetryError}"` : ""}`,

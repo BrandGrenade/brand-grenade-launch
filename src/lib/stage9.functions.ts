@@ -31,6 +31,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertSessionAccess } from "@/lib/auth-helpers.server";
 import { assertUpstreamStageOutput } from "./pipeline-integrity";
 import { getObjectiveDirective } from "./strategic-objective.server";
+import { awaitWithDeltaKeepAlive } from "./keep-alive";
+import { appliedKey, attemptSuperseded, type AmendmentMap } from "./stage-retry-notes";
 
 const Input = z.object({ sessionId: z.string().uuid() });
 
@@ -85,10 +87,30 @@ export const runStage9 = createServerFn({ method: "POST" })
       return;
     }
 
-    await supabaseAdmin
+    // This attempt's start stamp. A retry clears it and the next attempt writes
+    // its own, so an older attempt that is still running can tell it has been
+    // replaced and must not save over the newer one.
+    const attemptStartedAt = new Date().toISOString();
+    const { error: stampErr } = await supabaseAdmin
       .from("sessions")
-      .update({ current_stage: 9, status: "running", stage_9_error: null })
+      .update({
+        current_stage: 9,
+        status: "running",
+        stage_9_error: null,
+        stage_started_at: attemptStartedAt,
+        stream_last_delta_at: attemptStartedAt,
+      } as never)
       .eq("id", data.sessionId);
+    const supersededByNewerAttempt = async (): Promise<boolean> => {
+      if (stampErr) return false; // no stamp of our own to compare against
+      const { data: now, error: readErr } = await supabaseAdmin
+        .from("sessions")
+        .select("stage_started_at")
+        .eq("id", data.sessionId)
+        .maybeSingle();
+      if (readErr || !now) return false;
+      return attemptSuperseded(attemptStartedAt, (now as { stage_started_at?: string | null }).stage_started_at);
+    };
 
     const propositionCount = countPropositions(session.stage_8_output);
 
@@ -142,7 +164,10 @@ export const runStage9 = createServerFn({ method: "POST" })
     let output = "";
     let structuredBlock: string | null = null;
     try {
-      const gated = await generateWithBannedWordGate({
+      // The whole answer is collected before anything is shown, so the browser
+      // hears nothing for minutes: send keep-alives while the model works.
+      const gatedBox: { value?: Awaited<ReturnType<typeof generateWithBannedWordGate>> } = {};
+      yield* awaitWithDeltaKeepAlive(generateWithBannedWordGate({
         stageLabel: "Stage 9",
         columnLabel: "stage_9_output",
         mode,
@@ -158,14 +183,16 @@ export const runStage9 = createServerFn({ method: "POST" })
             stageNumber: "9",
             stageName: "Distinctiveness Check",
           }),
-      });
+      }), gatedBox);
+      const gated = gatedBox.value!;
       const split = splitStructured(gated.output);
       output = split.text;
       structuredBlock = split.block;
       yield { delta: output };
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Stage 9 failed";
-      await supabaseAdmin.from("sessions").update({ stage_9_error: msg }).eq("id", data.sessionId);
+      if (!(await supersededByNewerAttempt()))
+        await supabaseAdmin.from("sessions").update({ stage_9_error: msg }).eq("id", data.sessionId);
       throw e instanceof Error ? e : new Error(msg);
     }
 
@@ -184,7 +211,8 @@ export const runStage9 = createServerFn({ method: "POST" })
         );
         let rows = "";
         try {
-          rows = await collectClaudeText({
+          const rowsBox: { value?: string } = {};
+          yield* awaitWithDeltaKeepAlive(collectClaudeText({
             systemPrompt: STAGE_9_SYSTEM_PROMPT + stage9Directive,
             userMessage: `${userMessage}\n\n==== YOUR PREVIOUS OUTPUT ====\n${output}${buildCoverageRetryNote(missing)}`,
             maxTokens: 8000,
@@ -192,7 +220,8 @@ export const runStage9 = createServerFn({ method: "POST" })
             stageLabel: `Stage 9 (disposition coverage retry ${attempt})`,
             stageNumber: "9",
             stageName: "Distinctiveness Check",
-          });
+          }), rowsBox);
+          rows = rowsBox.value ?? "";
         } catch (e) {
           console.error(
             `[stage9] session=${data.sessionId} disposition retry ${attempt} failed: ${
@@ -264,7 +293,8 @@ export const runStage9 = createServerFn({ method: "POST" })
           data.sessionId,
           `Running Stage 9 distinctiveness pass over ${candidates.length} Left-of-Centre candidates...`,
         );
-        locDistinctiveness = await runStage9LocBatches({
+        const locBox: { value?: string } = {};
+        yield* awaitWithDeltaKeepAlive(runStage9LocBatches({
           sessionId: data.sessionId,
           brandName: session.brand_name,
           category: session.category,
@@ -272,7 +302,8 @@ export const runStage9 = createServerFn({ method: "POST" })
           stage7DominantSignal: session.stage_7_output ?? undefined,
           candidates,
           competitorOwnedConditionalWords: coreCompetitorOwnedConditional,
-        });
+        }), locBox);
+        locDistinctiveness = locBox.value ?? "";
         if (locDistinctiveness) {
           output = `${output}${locDistinctiveness}`;
           yield { delta: locDistinctiveness };
@@ -288,6 +319,12 @@ export const runStage9 = createServerFn({ method: "POST" })
     await setRetryStatus(data.sessionId, null);
 
     const combined = output + leftOfCentre;
+
+    // A retry started while this attempt was still working: the newer attempt
+    // owns the stage, so this older answer is discarded, not saved over it.
+    if (await supersededByNewerAttempt()) {
+      throw new Error("Stage 9 was restarted while this attempt was still running. This older answer was discarded.");
+    }
 
     const { error: updateErr } = await saveStructuredStage(
       () => supabaseAdmin
@@ -306,6 +343,22 @@ export const runStage9 = createServerFn({ method: "POST" })
       "Stage 9 structured output save",
     );
     if (updateErr) throw new Error(`Failed to save Stage 9 output: ${updateErr.message}`);
+
+    // Stage 9 is saved: the note it ran with no longer needs keeping for a retry.
+    try {
+      const { data: noteRow } = await supabaseAdmin
+        .from("sessions")
+        .select("stage_amendments")
+        .eq("id", data.sessionId)
+        .maybeSingle();
+      const notes = { ...((noteRow?.stage_amendments ?? {}) as AmendmentMap) };
+      if (appliedKey("9") in notes) {
+        delete notes[appliedKey("9")];
+        await supabaseAdmin.from("sessions").update({ stage_amendments: notes as never }).eq("id", data.sessionId);
+      }
+    } catch {
+      /* best-effort */
+    }
 
 
     yield {

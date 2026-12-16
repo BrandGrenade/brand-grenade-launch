@@ -2034,7 +2034,8 @@ function PipelineView() {
     setStage9Loading(true);
     setStage9Error(null);
     (async () =>
-      drainStreamOrPollDb(await runStage9Fn({ data: { sessionId } }), setStage9Output, {
+      // Stage 9 sends empty keep-alives while the model works; only real text is shown.
+      drainStreamOrPollDb(await runStage9Fn({ data: { sessionId } }), (text) => { if (text) setStage9Output(text); }, {
         sessionId,
         outputColumns: ["stage_9_output", "stage_9_leftofcentre_output"],
         stageStatusId: "9",

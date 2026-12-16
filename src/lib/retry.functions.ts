@@ -1,3 +1,4 @@
+import { nextAmendments as nextAmendmentMap, type AmendmentMap } from "./stage-retry-notes";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -316,22 +317,25 @@ export const resetStageCascade = createServerFn({ method: "POST" })
     {
       const { data: current } = await supabaseAdmin
         .from("sessions")
-        .select("stage_amendments")
+        .select("stage_amendments, stage_status, stage_9_output")
         .eq("id", data.sessionId)
         .single();
-      const map = { ...((current?.stage_amendments ?? {}) as Record<string, unknown>) };
-      if (feedback) {
-        map[id] = {
-          feedback,
-          previousOutput: data.previousOutput?.slice(0, 200000) ?? null,
-          ts: new Date().toISOString(),
-        };
-      } else if (id in map) {
-        // No new note on this retry — clear any stale amendment for this stage
-        // so an old note does not silently re-apply.
-        delete map[id];
-      }
-      nextAmendments = map;
+      const row = (current ?? {}) as { stage_amendments?: unknown; stage_status?: string | null; stage_9_output?: string | null };
+      // Unfinished = Stage 9 never reached its completed save (stalled,
+      // interrupted or failed). Such a retry keeps the note it was given.
+      const unfinished =
+        id === "9" &&
+        (!(row.stage_9_output ?? "").trim() ||
+          row.stage_status === "running:9" ||
+          row.stage_status === "interrupted:9");
+      nextAmendments = nextAmendmentMap({
+        map: (row.stage_amendments ?? {}) as AmendmentMap,
+        stageId: id,
+        newNote: feedback
+          ? { feedback, previousOutput: data.previousOutput?.slice(0, 200000) ?? null, ts: new Date().toISOString() }
+          : null,
+        unfinished,
+      });
     }
 
     const update: Record<string, unknown> = {
@@ -339,6 +343,9 @@ export const resetStageCascade = createServerFn({ method: "POST" })
       current_stage: parseInt(id, 10),
       stage_status: `running:${id}`,
       retry_status: null,
+      // A retry always starts clean: no liveness or start stamp from the attempt it replaces.
+      stream_last_delta_at: null,
+      stage_started_at: null,
       stage_amendments: nextAmendments,
       version_reason: `retry: stage ${id}${feedback ? " (with amendment note)" : ""}`,
       version_actor: context.userId,
