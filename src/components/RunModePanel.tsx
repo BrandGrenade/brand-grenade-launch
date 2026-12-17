@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { createSession } from "@/lib/stage1.functions";
 import { POSITION_DIMS, positionTableRows } from "@/lib/current-position-table";
+import { currentPositionLabel, BG_POSITION_LABEL } from "@/lib/current-position-label";
 
 type Row = {
   run_mode: string;
@@ -15,6 +16,7 @@ type Row = {
   category: string;
   brief_text: string;
   stage_10_structured: { current_position?: Record<string, unknown> } | null;
+  validate_brief?: unknown;
 };
 
 /** Diagnostic status + "continue as full run". The score table lives in stage output only. */
@@ -87,13 +89,18 @@ export function RunModePanel({ sessionId, refreshKey }: { sessionId: string; ref
 /** In-page current-position table for a stage's output (never pinned). */
 export function CurrentPositionTable({ sessionId, refreshKey }: { sessionId: string; refreshKey?: unknown }) {
   const [cp, setCp] = useState<(Record<string, any> & { status?: string }) | null>(null);
+  const [brief, setBrief] = useState<unknown>(null);
   useEffect(() => {
     supabase
       .from("sessions")
-      .select("stage_10_structured")
+      .select("stage_10_structured, validate_brief")
       .eq("id", sessionId)
       .single()
-      .then(({ data }) => setCp(((data as unknown as Row | null)?.stage_10_structured?.current_position as Record<string, any>) ?? null));
+      .then(({ data }) => {
+        const row = data as unknown as Row | null;
+        setCp((row?.stage_10_structured?.current_position as Record<string, any>) ?? null);
+        setBrief(row?.validate_brief);
+      });
   }, [sessionId, refreshKey]);
   if (!cp) return null;
   return (
@@ -104,10 +111,11 @@ export function CurrentPositionTable({ sessionId, refreshKey }: { sessionId: str
       ) : (
         <div className="mt-2 overflow-x-auto">
           <p>
-            “{String(cp.line)}” — <em>{String(cp.evidence_label)}</em>
+            “{String(cp.line)}” — <em>{currentPositionLabel(cp, { validate_brief: brief })}</em>
             {cp.source ? `, ${cp.source}` : ""}
             {cp.source_date ? `, ${cp.source_date}` : ""}
           </p>
+          <p>{BG_POSITION_LABEL} · run {sessionId} · Stage 10, Proposition Scoring.</p>
           <table className="mt-2 w-full text-left">
             <thead>
               <tr><th className="pr-3">Proposition</th><th className="pr-3">Basis</th>{POSITION_DIMS.map(([, l]) => <th key={l} className="pr-3">{l}</th>)}<th>/90</th></tr>

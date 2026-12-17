@@ -40,7 +40,7 @@ describe('version-aware current-position add-on',()=>{
   it('rejects invalid scores instead of silently producing a baseline',()=>{expect(()=>parseBaseline('10',JSON.stringify({...raw10,fame:{...dimension,score:11}}),line,{})).toThrow();});
   it('rejects a rewritten current proposition',()=>{expect(()=>parseBaseline('10',JSON.stringify({...raw10,smp:'A different proposition'}),line,{})).toThrow('Baseline proposition was changed');});
   it('requires named competitive occupancy evidence when the rubric requires it',()=>{expect(()=>parseBaseline('10',JSON.stringify({...raw10,competitive_impossibility:{...dimension,competitor:null,competitor_claim:null}}),line,{})).toThrow('Named competitor required');});
-  it('keeps BG-derived separate from client-supplied and leaves unavailable dates null',()=>{expect(cp).toMatchObject({derivation_label:'BG-derived',evidence_label:'Unverified',source_date:null});});
+  it('keeps BG-derived separate from client-supplied and leaves unavailable dates null',()=>{expect(cp).toMatchObject({derivation_label:'BG-derived',evidence_label:'BG analysis (not fact)',source_date:null});});
   it('uses the saved subject brand, source and date for a general client baseline',()=>{
     const parsed=parseBaseline('10',JSON.stringify(raw10),line,{subject_brand:'Marlowe Motor Company',derivation_label:'Client-supplied',proposition_source:'Signed client brief',proposition_source_date:'2026-10-30'});
     expect(parsed).toMatchObject({subject_brand:'Marlowe Motor Company',derivation_label:'Client-supplied',evidence_label:'Client-supplied',source:'Signed client brief',source_date:'2026-10-30',line});

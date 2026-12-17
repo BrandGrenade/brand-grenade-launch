@@ -23,7 +23,7 @@ const s13 = (cp: unknown) => ({
   ...(cp === undefined ? {} : { current_position: cp }),
 });
 const wrap = (o: unknown) => JSON.stringify(o);
-const client = resolveCurrentProposition({ current_proposition: "Built to last", current_proposition_source: "Brief", current_proposition_date: "2026-10-01" });
+const client = resolveCurrentProposition({ current_proposition: "Built to last", current_proposition_source: "Brief", current_proposition_date: "2026-10-01", validate_brief: { derivationLabel: "Client-supplied" } });
 const stored = resolveCurrentProposition({ brand_positioning: "Drive the future" });
 const none = resolveCurrentProposition({});
 
@@ -53,11 +53,11 @@ describe("T1 Stage 11 / 13 current position", () => {
     expect(validateStructured("11", wrap(o), { current: client }).error).toMatch(/excluded from selection/);
   });
 
-  it("Deal Stage 13: six credibility dimensions, Unverified for stored positioning", () => {
+  it("Deal Stage 13: six credibility dimensions, BG analysis for stored positioning", () => {
     const v = validateStructured("13", wrap(s13({ credibility: cred(4), most_vulnerable: "cultural_authority" })), { current: stored });
     expect(v.error).toBeNull();
     const cp = (v.structured as any).current_position;
-    expect(cp).toMatchObject({ status: "scored", evidence_label: "Unverified", is_current: true, excluded_from_selection: true, source_date: null });
+    expect(cp).toMatchObject({ status: "scored", evidence_label: "BG analysis (not fact)", is_current: true, excluded_from_selection: true, source_date: null });
     expect(Object.keys(cp.credibility)).toHaveLength(6);
     expect((v.structured as any).verdict).toBe("CONFIRMED — PROCEED");
     expect(checkStageCurrentPosition("13", cp).ok).toBe(true);

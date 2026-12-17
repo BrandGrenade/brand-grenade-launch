@@ -1,4 +1,5 @@
 import { effectiveDerivation } from './validate-mode';
+import { currentPositionLabel } from './current-position-label';
 import { Stage10Schema, Stage10CurrentPositionSchema, Stage11CurrentPositionSchema, Stage13CurrentPositionSchema } from './structured-output';
 import { computeWeightedComposite, evaluateStage10Verdict } from './stage12-filter';
 
@@ -13,8 +14,8 @@ export function parseBaseline(stage: BaselineStage, raw: string, line: string, m
   const block = raw.includes('<<<STRUCTURED_JSON') ? raw.split('<<<STRUCTURED_JSON')[1]?.split('>>>')[0] : raw;
   const parsed = parseJsonClosingBraces((block ?? '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim());
   const derivation = effectiveDerivation(manifest.derivation_label, { source: manifest.proposition_source, date: manifest.proposition_source_date, quote: manifest.proposition_source_quote });
-  const clientSupplied = derivation === 'Client-supplied';
-  const envelope = { status: 'scored', line, evidence_label: clientSupplied ? 'Client-supplied' : 'Unverified',
+  const evidenceLabel = currentPositionLabel({ source_manifest: manifest });
+  const envelope = { status: 'scored', line, evidence_label: evidenceLabel, proposition_source_label: evidenceLabel,
     source: typeof manifest.proposition_source === 'string' ? manifest.proposition_source : 'Specified saved research; see source_manifest',
     source_date: typeof manifest.proposition_source_date === 'string' ? manifest.proposition_source_date : null,
     is_current: true, excluded_from_selection: true, derivation_label: derivation === 'unverified' ? 'BG-derived' : derivation,

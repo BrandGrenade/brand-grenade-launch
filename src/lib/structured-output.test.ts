@@ -55,19 +55,19 @@ describe("validation failures are recorded, never thrown", () => {
 });
 
 describe("current position", () => {
-  it("brief entry is Client-supplied with source and date, and deltas per dimension", () => {
-    const cur = resolveCurrentProposition({ current_proposition: "Old line", current_proposition_source: "TV ad", current_proposition_date: "2025-03-01" });
+  it("recorded client entry is Client-supplied with source and date, and deltas per dimension", () => {
+    const cur = resolveCurrentProposition({ current_proposition: "Old line", current_proposition_source: "TV ad", current_proposition_date: "2025-03-01", validate_brief: { derivationLabel: "Client-supplied" } });
     const v = validateStructured("10", s10(3, row("Old line", 5)), { expectedCount: 3, current: cur });
     const cp = (v.structured as any).current_position;
     expect(cp).toMatchObject({ status: "scored", evidence_label: "Client-supplied", source: "TV ad", source_date: "2025-03-01", excluded_from_selection: true });
     expect(cp.deltas[0].fame).toBe(9 - 5);
     expect((v.structured as any).scores).toHaveLength(3); // never added to the candidate set
   });
-  it("stored positioning is Unverified with the source named", () => {
+  it("stored positioning is BG analysis with the source named", () => {
     const cur = resolveCurrentProposition({ brand_positioning: "Stored line" });
     expect(cur).toMatchObject({ kind: "stored" });
     const cp = (validateStructured("10", s10(1, row("Stored line", 6)), { current: cur }).structured as any).current_position;
-    expect(cp.evidence_label).toBe("Unverified");
+    expect(cp.evidence_label).toBe("BG analysis (not fact)");
     expect(cp.source).toMatch(/Stored brand positioning/);
   });
   it("neither: not scored and the slot says so; prompt asks for null", () => {

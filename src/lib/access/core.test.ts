@@ -281,7 +281,7 @@ describe("BG access point", () => {
     expect(JSON.stringify(man)).not.toContain("should not show");
     const cp = await g(DIAG, "stage10_current_position");
     expect(cp.content_status).toBe("structured");
-    expect(cp.evidence).toEqual([{ claim: "Built to last", bg_label: "client_supplied", label: "Client-supplied" }]);
+    expect(cp.evidence).toEqual([{ claim: "Built to last", bg_label: "BG analysis (not fact)", label: "BG analysis (not fact)" }]);
   });
 
   it("stage22 assets parse and current position failing F1d schema is partial", async () => {
@@ -326,6 +326,22 @@ describe("BG access point", () => {
       expect(out.content_status).toBe("structured");
       expect(out.content).toMatchObject({ is_current: true, excluded_from_selection: true, evidence_label: "Client-supplied", line: "Existing position" });
     }
+  });
+
+  it.each(["Client-supplied", "Owner-stated (public)", "BG analysis (not fact)"])("serves %s provenance on a copy of each locked baseline", async (label) => {
+    const db = makeDb();
+    const run = (await db.findRun(DIAG))!;
+    Object.assign(run.row, diagnosticFixture());
+    run.row.validate_brief = { derivationLabel: label === "BG analysis (not fact)" ? "BG-derived" : label, source: "Marlowe public statement", sourceDate: "2026-03-01", sourceQuote: "We keep our word." };
+    const before = JSON.stringify(run.row);
+    for (const stage of ["10", "11", "13"]) {
+      const output = await call(db, HUB, "get_output", { client_ref: "hub-c1", run_id: DIAG, version: 1, output_id: `stage${stage}_current_position` });
+      expect(output.content_status).toBe("structured");
+      const saved = (run.row[`stage_${stage}_structured`] as Record<string, unknown>).current_position as Record<string, unknown>;
+      expect(output.content).toEqual({ ...saved, evidence_label: label, proposition_source_label: label });
+      expect((output.evidence as { label: string }[])[0]?.label).toBe(label);
+    }
+    expect(JSON.stringify(run.row)).toBe(before);
   });
 
   it("invalid requests", async () => {

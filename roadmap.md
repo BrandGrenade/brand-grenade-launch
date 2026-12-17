@@ -109,3 +109,8 @@ Previous Stage 16/22 work completed and verified in the preceding conversation.
 - [x] Evidence gate: Lab v1 explicitly describes Infiniti's existing positioning as Japanese precision/omotenashi hospitality; combine this with dated 2023 experience refresh and 2021 audience evidence as BG-derived, unverified, with unknown publication dates retained.
 - [x] Implemented private version-aware baseline jobs and Hub responses; 454 automated tests passed, basic security check clear. All 3 assessments saved with raw attempts and schema retry errors retained.
 - [x] Published and checked all 16 actual live HTTP responses at v96/v97. v96 baseline outputs remain not_produced; v97 baseline outputs structured; original Stage 9/10/11/12/13 content identical excluding the explicitly added baseline. Database fingerprint confirms every session field and lock unchanged. All temporary verification keys revoked.
+
+## Current-position label follow-up — 17 Dec 2026
+- [x] Correct new current-position record labels and read-only labels served for existing records; preserve locked rows.
+- [x] Correct the run-page source label; 997 tests pass and the real panel passes Marlowe-only browser checks for client, owner-public and BG-analysis sources. Three named General Pants rows have identical before/after fingerprints.
+- [ ] Publish the two label-only changes after final checks.

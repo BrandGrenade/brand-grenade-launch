@@ -4,6 +4,7 @@
 // validated here, and stored in stage_N_structured. Failures never block the text:
 // they are recorded in stage_N_structured_error.
 import { z } from "zod";
+import { currentPositionLabel } from "./current-position-label";
 import { computeWeightedComposite, evaluateStage10Verdict } from "./stage12-filter";
 
 export const STRUCTURED_OPEN = "<<<STRUCTURED_JSON";
@@ -164,8 +165,8 @@ function zodMsg(e: z.ZodError): string {
 }
 
 export type CurrentPropositionSource =
-  | { kind: "client"; line: string; source: string | null; date: string | null }
-  | { kind: "stored"; line: string; source: string }
+  | { kind: "client"; line: string; source: string | null; date: string | null; evidenceLabel?: string }
+  | { kind: "stored"; line: string; source: string; evidenceLabel?: string }
   | { kind: "none" };
 
 /** Order: brief entry (Client-supplied) → stored brand positioning (Unverified) → none. */
@@ -174,13 +175,14 @@ export function resolveCurrentProposition(s: {
   current_proposition_source?: string | null;
   current_proposition_date?: string | null;
   brand_positioning?: string | null;
+  validate_brief?: unknown;
 }): CurrentPropositionSource {
   const own = s.current_proposition?.trim();
-  if (own) return { kind: "client", line: own, source: s.current_proposition_source?.trim() || null, date: s.current_proposition_date ?? null };
+  if (own) return { kind: "client", line: own, source: s.current_proposition_source?.trim() || null, date: s.current_proposition_date ?? null, evidenceLabel: currentPositionLabel({}, s) };
   const stored = s.brand_positioning?.trim();
   // Only a single line the brand uses publicly qualifies.
   if (stored && !stored.includes("\n") && stored.length <= 200) {
-    return { kind: "stored", line: stored, source: "Stored brand positioning on this run (Briefing Room / Intelligence Lab)" };
+    return { kind: "stored", line: stored, source: "Stored brand positioning on this run (Briefing Room / Intelligence Lab)", evidenceLabel: currentPositionLabel({}, s) };
   }
   return { kind: "none" };
 }
@@ -208,7 +210,8 @@ function currentEnvelope(stage: "11" | "13", cur: CurrentPropositionSource, payl
   return {
     status: "scored",
     line: cur.line,
-    evidence_label: cur.kind === "client" ? "Client-supplied" : "Unverified",
+    evidence_label: cur.evidenceLabel ?? (cur.kind === "client" ? "Client-supplied" : "Unverified"),
+    proposition_source_label: cur.evidenceLabel ?? (cur.kind === "client" ? "Client-supplied" : "Unverified"),
     source: cur.source,
     source_date: cur.kind === "client" ? cur.date : null,
     is_current: true,
@@ -276,7 +279,8 @@ export function validateStructured(
       current_position = {
         status: "scored",
         line: cur.line,
-        evidence_label: cur.kind === "client" ? "Client-supplied" : "Unverified",
+        evidence_label: cur.evidenceLabel ?? (cur.kind === "client" ? "Client-supplied" : "Unverified"),
+        proposition_source_label: cur.evidenceLabel ?? (cur.kind === "client" ? "Client-supplied" : "Unverified"),
         source: cur.source,
         source_date: cur.kind === "client" ? cur.date : null,
         is_current: true,
@@ -371,7 +375,7 @@ Every value must match the written answer. Scores are integers 1–10. Use null 
 export const Stage10CurrentPositionSchema = Stage10Row.extend({
   status: z.literal("scored"),
   line: str,
-  evidence_label: z.enum(["Client-supplied", "Unverified"]),
+  evidence_label: z.enum(["Client-supplied", "Unverified", "Owner-stated (public)", "BG analysis (not fact)"]),
   source: z.string().nullable(),
   source_date: z.string().nullable(),
   is_current: z.literal(true),
@@ -390,7 +394,7 @@ export function checkCurrentPosition(v: unknown): { ok: true } | { ok: false; re
 const CurrentBase = {
   status: z.literal("scored"),
   line: str,
-  evidence_label: z.enum(["Client-supplied", "Unverified"]),
+  evidence_label: z.enum(["Client-supplied", "Unverified", "Owner-stated (public)", "BG analysis (not fact)"]),
   source: z.string().nullable(),
   source_date: z.string().nullable(),
   is_current: z.literal(true),

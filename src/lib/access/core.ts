@@ -3,6 +3,7 @@ import { recoverSavedStage, recoverStage12 } from "../saved-stage-records";
 import { stage17Scores, stage18Scores, stage20Scores, PHASE2_FIELD_SCHEMA } from "./phase2-scores";
 import { parseStage22Architecture, parseStage22Assets } from "./stage22-parse";
 import { baselineAtVersion } from '../current-position-addon';
+import { labelledCurrentPosition } from '../current-position-label';
 import { assembleIncumbent } from '../incumbent/assemble';
 import { INCUMBENT_OUTPUTS, VERDICT_REPORT_OUTPUT } from '../incumbent/report';
 import { uniqueClaims } from '../synthesiser/unique-claims';
@@ -306,7 +307,9 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
     const t = text(c.get(tf));
     const original = c.get(sf);
     const baseline = (c.baseline?.results as Row | undefined)?.[n];
-    const s = baseline && original && typeof original === 'object' ? { ...original, current_position: baseline } : original;
+    const s0 = baseline && original && typeof original === 'object' ? { ...original, current_position: baseline } : original;
+    const s = s0 && typeof s0 === 'object' && (s0 as Row).current_position && typeof (s0 as Row).current_position === 'object'
+      ? { ...s0, current_position: labelledCurrentPosition((s0 as Row).current_position as Row, c.run.row) } : s0;
     if (t && present(s)) return { content_status: "structured", schema_version: `stage${m[1]}.structured.v1`, content: { record: s, text: t }, evidence: [], fields: [tf, sf] };
     if (t && n !== "9" && typeof run.row.created_at === "string" && run.row.created_at >= "2026-10-15") {
       const recovered = recoverSavedStage(n as "10" | "11" | "13", t);
@@ -371,7 +374,8 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
     }
     case "stage10_current_position": {
       const s = c.get("stage_10_structured") as Record<string, unknown> | null;
-      const cp = ((c.baseline?.results as Row | undefined)?.['10'] ?? s?.current_position) as Record<string, unknown> | undefined;
+      const saved = ((c.baseline?.results as Row | undefined)?.['10'] ?? s?.current_position) as Record<string, unknown> | undefined;
+      const cp = saved ? labelledCurrentPosition(saved, c.run.row) : undefined;
       const fields = ["stage_10_structured"];
       if (!cp) return { content_status: "not_produced", schema_version: "stage10_current_position.v1", content: null, evidence: [], fields };
       if (cp.status !== "scored") {
@@ -382,7 +386,7 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
         return { content_status: "partial", schema_version: "stage10_current_position.v1", content: { reason: `Failed F1d current-position schema: ${chk.reason}`, record: cp }, evidence: [], fields };
       }
       const disp = typeof cp.evidence_label === "string" ? cp.evidence_label : null;
-      const lab = disp && DISPLAY_TO_BG[disp] ? mapLabel(DISPLAY_TO_BG[disp]) : { bg_label: disp, label: "Missing" };
+      const lab = disp && DISPLAY_TO_BG[disp] ? mapLabel(DISPLAY_TO_BG[disp]) : { bg_label: disp, label: disp ?? "Missing" };
       return {
         content_status: "structured",
         schema_version: "stage10_current_position.v1",
@@ -397,7 +401,8 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
       const sv = `${outputId}.v1`;
       const fields = [`stage_${n}_structured`];
       const s = c.get(`stage_${n}_structured`) as Record<string, unknown> | null;
-      const cp = ((c.baseline?.results as Row | undefined)?.[n] ?? s?.current_position) as Record<string, unknown> | undefined;
+      const saved = ((c.baseline?.results as Row | undefined)?.[n] ?? s?.current_position) as Record<string, unknown> | undefined;
+      const cp = saved ? labelledCurrentPosition(saved, c.run.row) : undefined;
       if (!cp) return { content_status: "not_produced", schema_version: sv, content: null, evidence: [], fields };
       if (cp.status !== "scored") {
         return { content_status: "not_produced", schema_version: sv, content: { status: cp.status ?? null, reason: cp.reason ?? null }, evidence: [], fields };
@@ -407,7 +412,7 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
         return { content_status: "partial", schema_version: sv, content: { reason: `Failed T1 current-position schema: ${chk.reason}`, record: cp }, evidence: [], fields };
       }
       const disp = typeof cp.evidence_label === "string" ? cp.evidence_label : null;
-      const lab = disp && DISPLAY_TO_BG[disp] ? mapLabel(DISPLAY_TO_BG[disp]) : { bg_label: disp, label: "Missing" };
+      const lab = disp && DISPLAY_TO_BG[disp] ? mapLabel(DISPLAY_TO_BG[disp]) : { bg_label: disp, label: disp ?? "Missing" };
       return { content_status: "structured", schema_version: sv, content: cp, evidence: [{ claim: String(cp.line ?? ""), ...lab }], fields };
     }
     case "room00.claims": {

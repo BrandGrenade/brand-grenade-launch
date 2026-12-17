@@ -23,7 +23,7 @@ export const runStage10 = createServerFn({ method: "POST" })
     await assertUpstreamStageOutput(data.sessionId, 10);
     const { data: session, error } = await supabaseAdmin
       .from("sessions")
-      .select("brand_name, category, stage_1_output, stage_8_output, stage_9_output, stage_10_output, is_preflight_test, current_proposition, current_proposition_source, current_proposition_date, brand_positioning")
+      .select("brand_name, category, stage_1_output, stage_8_output, stage_9_output, stage_10_output, is_preflight_test, current_proposition, current_proposition_source, current_proposition_date, brand_positioning, validate_brief")
       .eq("id", data.sessionId)
       .single();
     if (error || !session) throw new Error(`Session not found: ${error?.message ?? "no row"}`);
