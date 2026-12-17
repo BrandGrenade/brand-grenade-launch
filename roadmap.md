@@ -112,5 +112,5 @@ Previous Stage 16/22 work completed and verified in the preceding conversation.
 
 ## Current-position label follow-up — 17 Dec 2026
 - [x] Correct new current-position record labels and read-only labels served for existing records; preserve locked rows.
-- [x] Correct the run-page source label; 997 tests pass and the real panel passes Marlowe-only browser checks for client, owner-public and BG-analysis sources. Three named General Pants rows have identical before/after fingerprints.
-- [ ] Publish the two label-only changes after final checks.
+- [x] Correct the run-page source label; 998 tests pass and the real panel passes Marlowe-only browser checks for client, owner-public and BG-analysis sources. Three named General Pants rows have identical before/after fingerprints.
+- [x] Request publication of the two label-only changes after final checks; deployment completion is not yet confirmed.

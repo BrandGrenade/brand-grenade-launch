@@ -313,7 +313,7 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
     if (t && present(s)) return { content_status: "structured", schema_version: `stage${m[1]}.structured.v1`, content: { record: s, text: t }, evidence: [], fields: [tf, sf] };
     if (t && n !== "9" && typeof run.row.created_at === "string" && run.row.created_at >= "2026-10-15") {
       const recovered = recoverSavedStage(n as "10" | "11" | "13", t);
-      if (recovered) return { content_status: "structured", schema_version: `stage${m[1]}.structured.v1`, content: { record: baseline ? {...recovered,current_position:baseline}:recovered, text: t }, evidence: [], fields: [tf] };
+      if (recovered) return { content_status: "structured", schema_version: `stage${m[1]}.structured.v1`, content: { record: baseline ? {...recovered,current_position:labelledCurrentPosition(baseline as Row, c.run.row)}:recovered, text: t }, evidence: [], fields: [tf] };
     }
     if (t) return { content_status: "text_only", schema_version: `stage${m[1]}.text.v1`, content: { text: t, ...(c.get(`stage_${n}_structured_error`) ? { platform_error: c.get(`stage_${n}_structured_error`) } : {}) }, evidence: [], fields: [tf] };
     return { content_status: "not_produced", schema_version: `stage${m[1]}.text.v1`, content: null, evidence: [], fields: [tf] };

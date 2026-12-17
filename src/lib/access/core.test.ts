@@ -344,6 +344,25 @@ describe("BG access point", () => {
     expect(JSON.stringify(run.row)).toBe(before);
   });
 
+  it("recovered stage records use the same baseline label without changing saved prose or scores", async () => {
+    const db = makeDb();
+    const run = (await db.findRun(DIAG))!;
+    Object.assign(run.row, diagnosticFixture());
+    run.row.validate_brief = { derivationLabel: "Owner-stated (public)", source: "Marlowe site", sourceDate: "2026-03-01", sourceQuote: "We keep our word." };
+    run.row.created_at = "2026-11-01";
+    const saved = (run.row.stage_10_structured as Record<string, unknown>).current_position as Record<string, unknown>;
+    const fixture = JSON.parse(readFileSync(join(process.cwd(), "src/lib/fixtures/jlr-saved-evidence.json"), "utf8")) as Record<string, string>;
+    const prose = fixture["10"]!;
+    run.row.stage_10_output = prose;
+    run.row.stage_10_structured = null;
+    db.baselineJobs = async () => [{ status: "complete", published_version: 1, results: { "10": saved } }];
+    const before = JSON.stringify(run.row);
+    const output = await call(db, HUB, "get_output", { client_ref: "hub-c1", run_id: DIAG, version: 1, output_id: "stage10" });
+    expect(output.content_status).toBe("structured");
+    expect(output.content).toMatchObject({ text: prose, record: { smps_scored: 6, current_position: { ...saved, evidence_label: "Owner-stated (public)", proposition_source_label: "Owner-stated (public)" } } });
+    expect(JSON.stringify(run.row)).toBe(before);
+  });
+
   it("invalid requests", async () => {
     expect((await err(call(db, HUB, "delete_run", { client_ref: "hub-c1" }))).code).toBe("invalid_request");
     expect((await err(call(db, HUB, "get_output", { client_ref: "hub-c1", run_id: RUN }))).code).toBe("invalid_request");
