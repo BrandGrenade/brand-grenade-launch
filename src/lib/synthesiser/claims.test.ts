@@ -20,11 +20,15 @@ const c = (claim: string, categories: SynthesisedClaim["categories"], status: Sy
 describe("synthesiser claim records", () => {
   it('stores a known source date without replacing it with the save date', () => {
     const rows = claimRecords('run-1', [{...c('Dated claim', ['input_brand_health'], 'verified'), sourceDate:'2021-09'}]);
-    expect(rows[0].source_date).toBe('2021-09');
+    expect(rows[0].source_date_text).toBe('2021-09');
+    // A partial date in the date column refused the whole save (General Pants, 14 Dec): full dates only there.
+    expect(rows[0].source_date).toBeNull();
+    expect(claimRecords('run-1', [{...c('Full date', ['input_brand_health'], 'verified'), sourceDate:'2021-09-14'}])[0]).toMatchObject({ source_date: '2021-09-14', source_date_text: '2021-09-14' });
   });
   it('uses Undated only for an explicitly undated source, leaving unknown dates null', () => {
     const rows=claimRecords('run-1', [{...c('Undated claim', ['input_brand_health'], 'verified'),sourceDate:'Undated'},c('Unknown date', ['input_brand_health'], 'verified')]);
-    expect(rows.map(r=>r.source_date)).toEqual(['Undated',null]);
+    expect(rows.map(r=>r.source_date_text)).toEqual(['Undated',null]);
+    expect(rows.map(r=>r.source_date)).toEqual([null,null]);
   });
   it('retries idempotently, never replacing an already saved claim', async () => {
     mocks.upsert.mockResolvedValueOnce({ error: { message: 'Transient failure' } }).mockResolvedValueOnce({ error: null });

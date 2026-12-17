@@ -89,7 +89,7 @@ describe("metadata on get_output", () => {
     const r = await call(makeDb(), "get_output", { client_ref: "hub-jlr", run_id: JLR, version: 97, output_id: "stage02" });
     const keys = Object.keys(r);
     expect(keys[keys.length - 1]).toBe("metadata");
-    expect(keys.slice(0, -1)).toEqual(["scope", "client_ref", "bg_client_id", "engagement_id", "run_id", "room", "run_mode", "run_status", "run_classification", "is_test", "eligible_for_default", "version", "locked", "output_id", "schema_version", "content_status", "content", "evidence", "checkpoints", "documents", "provenance", "legacy", "earlier_versions_kept", "generated_at"]);
+    expect(keys.slice(0, -1)).toEqual(["scope", "client_ref", "bg_client_id", "engagement_id", "run_id", "room", "run_mode", "run_status", "run_classification", "is_test", "eligible_for_default", "version", "locked", "output_id", "schema_version", "content_status", "content", "evidence", "checkpoints", "documents", "provenance", "legacy", "earlier_versions_kept", "generated_at", "analysis_mode"]);
     expect(r.content).toEqual({ text: "Stage 2" });
     expect(r.metadata).toMatchObject({ brand_id: "jlr", market: "global", analysis_type: "stage02", run_id: JLR, run_version: 97, status: "complete", missing_inputs: [], contract_version: "1.0" });
     for (const k of ["requested_market", "strategy_version", "method_version", "produced_at", "confidence", "evidence_refs"]) expect(k in r.metadata).toBe(true);

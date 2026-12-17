@@ -3946,6 +3946,7 @@ export type Database = {
           position: number
           source: string | null
           source_date: string | null
+          source_date_text: string | null
           synthesiser_run_id: string
         }
         ComputedFields: never
@@ -3958,6 +3959,7 @@ export type Database = {
           position: number
           source?: string | null
           source_date?: string | null
+          source_date_text?: string | null
           synthesiser_run_id: string
         }
         Update: {
@@ -3969,6 +3971,7 @@ export type Database = {
           position?: number
           source?: string | null
           source_date?: string | null
+          source_date_text?: string | null
           synthesiser_run_id?: string
         }
         Relationships: [
@@ -4276,6 +4279,7 @@ export type Database = {
       }
       brand_register_sessions: {
         Row: {
+          analysis_mode: string | null
           archived_at: string | null
           bg_client_id: string | null
           brand_name: string | null
@@ -4308,6 +4312,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          analysis_mode?: never
           archived_at?: string | null
           bg_client_id?: string | null
           brand_name?: string | null
@@ -4339,6 +4344,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          analysis_mode?: never
           archived_at?: string | null
           bg_client_id?: string | null
           brand_name?: string | null

@@ -103,17 +103,20 @@ export const CONTRACTS: OutputContract[] = [
         .array(
           z.object({
             position: z.number().int().min(1),
+            claim_id: z.string().nullable().optional(),
             heading: str,
             claim: str,
             source: z.string().nullable(),
+            source_url: z.string().nullable().optional(),
             source_date: z.string().nullable(),
+            retrieved_on: z.string().nullable().optional(),
             bg_label: z.string().nullable(),
             label: str,
           }),
         )
         .min(1),
     }),
-    note: "One row per exact claim, with headings and original evidence occurrences retained and the Hub evidence label mapped.",
+    note: "One row per exact claim with its claim ID, source document, and source URL and retrieval date where held (null when not held); bg_label is the label exactly as stored and label is its Hub name, never upgraded.",
   },
   // ── Room 01 · Intelligence Lab ─────────────────────────────────────────
   {

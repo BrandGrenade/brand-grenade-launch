@@ -1,3 +1,4 @@
+import { relabelValuationEvidence } from "./valuation-evidence-label";
 import { cleanProposition } from "@/lib/clean-proposition";
 // Client-side HTML builder for the Complete Pipeline Run deliverable.
 //
@@ -161,7 +162,7 @@ function resolveStage(entry: StageManifestEntry, session: FullRunSession): Resol
       const raw = session[col];
       if (typeof raw === "string" && raw.trim()) {
         parts.push(
-          `<div class="channel"><h3>${escapeHtml(STAGE_16_FORMAT_LABELS[col] ?? col)}</h3>${md(sanitise(raw))}</div>`,
+          `<div class="channel"><h3>${escapeHtml(STAGE_16_FORMAT_LABELS[col] ?? col)}</h3>${md(sanitise(col === "stage_16_valuation_output" ? relabelValuationEvidence(raw, { id: typeof session["id"] === "string" ? session["id"] : null, validate_brief: session["validate_brief"] }) : raw))}</div>`,
         );
       }
     }

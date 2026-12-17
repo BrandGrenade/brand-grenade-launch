@@ -9,9 +9,15 @@ import { sourceDateFromExtraction } from './source-date';
 
 const HEADING = new Map(SYNTHESISER_CATEGORIES.map((c) => [c.key, c.title]));
 
+/** The date as written goes in source_date_text; the date column takes full dates only (a partial date there refused the whole save). */
+export function sourceDateColumns(value: unknown): { source_date: string | null; source_date_text: string | null } {
+  const written = sourceDateFromExtraction(value);
+  return { source_date: written && /^\d{4}-\d{2}-\d{2}$/.test(written) ? written : null, source_date_text: written };
+}
+
 /** One record per exact claim; all category headings retained on that row. */
 export function claimRecords(runId: string, claims: SynthesisedClaim[]) {
-  const rows: Array<{ synthesiser_run_id: string; heading: string; claim_text: string; label: SynthesisedClaim["status"]; source: string | null; source_date: string | null; position: number }> = [];
+  const rows: Array<{ synthesiser_run_id: string; heading: string; claim_text: string; label: SynthesisedClaim["status"]; source: string | null; source_date: string | null; source_date_text: string | null; position: number }> = [];
   for (const c of claims) {
     const existing = rows.find(r => r.claim_text === c.claim);
     const headings = SYNTHESISER_CATEGORIES.filter(cat => c.categories.includes(cat.key)).map(cat => HEADING.get(cat.key) ?? cat.title);
@@ -19,7 +25,7 @@ export function claimRecords(runId: string, claims: SynthesisedClaim[]) {
       existing.heading = [...new Set([...existing.heading.split('; '), ...headings])].join('; ');
       continue;
     }
-    rows.push({ synthesiser_run_id: runId, heading: headings.join('; ') || 'Brand Grenade Intelligence Pack', claim_text: c.claim, label: c.status, source: c.sourceDocument || null, source_date: sourceDateFromExtraction(c.sourceDate), position: rows.length + 1 });
+    rows.push({ synthesiser_run_id: runId, heading: headings.join('; ') || 'Brand Grenade Intelligence Pack', claim_text: c.claim, label: c.status, source: c.sourceDocument || null, ...sourceDateColumns(c.sourceDate), position: rows.length + 1 });
   }
   return rows;
 }

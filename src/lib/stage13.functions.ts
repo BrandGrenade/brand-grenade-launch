@@ -145,7 +145,7 @@ export const runStage13 = createServerFn({ method: "POST" })
     // Assemble before the completion update: the database locks that same write.
     // No later-stage execution, unlocked window, backfill or second model call.
     const diagnosticDocument = session.run_mode === "diagnostic"
-      ? { stage_16_valuation_output: buildDiagnosticValuation({ ...session, stage_13_structured: v.structured }) }
+      ? { stage_16_valuation_output: buildDiagnosticValuation({ ...session, id: data.sessionId, stage_13_structured: v.structured }) }
       : {};
     const { error: ue } = await saveStructuredStage(
       () => supabaseAdmin

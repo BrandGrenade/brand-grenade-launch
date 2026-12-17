@@ -6,6 +6,8 @@ import { baselineAtVersion } from '../current-position-addon';
 import { assembleIncumbent } from '../incumbent/assemble';
 import { INCUMBENT_OUTPUTS, VERDICT_REPORT_OUTPUT } from '../incumbent/report';
 import { uniqueClaims } from '../synthesiser/unique-claims';
+import { analysisMode } from '../analysis-mode';
+import { relabelValuationEvidence } from '../valuation-evidence-label';
 import { VALIDATE_OUTPUTS, ValidateOutputSchema } from '../validate-mode';
 import { EXEC_SUMMARY_OUTPUT, EXEC_SUMMARY_SCHEMA, buildExecutiveSummary, isValidateVariant } from '../executive-summary';
 import { COMPARATOR_NOTE, COMPARATOR_ROLE } from '../validate-run';
@@ -22,7 +24,9 @@ export type ErrorCode = "invalid_request" | "unauthorised" | "forbidden_scope" |
 export type ContentStatus = "structured" | "text_only" | "partial" | "unavailable" | "not_produced";
 import { dealSummary } from "../deal-brief";
 /** T1: brief type + deal fields (Strategy Engine runs only; other Rooms have no brief type). */
-const briefInfo = (r: RunRec) => (r.table === "sessions" ? dealSummary(r.row) : { brief_type: null, deal: null });
+/** analysis_mode names the analysis (validate, turnaround, headroom, campaign, deal); run_mode stays full or diagnostic. */
+const modeOf = (r: RunRec) => (r.table === "sessions" ? analysisMode(r.row) : null);
+const briefInfo = (r: RunRec) => (r.table === "sessions" ? { analysis_mode: modeOf(r), ...dealSummary(r.row) } : { analysis_mode: null, brief_type: null, deal: null });
 
 export const REQUESTS = ["list_clients", "ensure_client", "attach_client", "list_runs", "run_manifest", "get_output", "list_documents", "document_metadata", "provenance", "brand_analysis", "portfolio_batch", "change_assessment", "stage10_selected", "change_projection"] as const;
 /** Hub foundations (contract 1.0) requests: Hub tools keys only. */
@@ -320,7 +324,10 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
     if (f === 'valuation' && c.baseline?.valuation_document_error) {
       throw new AccessError('unavailable', String(c.baseline.valuation_document_error));
     }
-    return textOutput(`stage_16_${f}_output`, "stage16.document.v1", c);
+    const built = textOutput(`stage_16_${f}_output`, "stage16.document.v1", c);
+    // Saved text is left as stored; the evidence wording is corrected as it is served.
+    if (f === 'valuation' && built.content) built.content = { text: relabelValuationEvidence((built.content as { text: string }).text, { id: c.run.id, validate_brief: c.run.row.validate_brief }) };
+    return built;
   }
   switch (outputId) {
     case "stage02": return textOutput("stage_2_output", "stage02.text.v1", c);
@@ -407,7 +414,7 @@ async function buildOutputUncached(outputId: string, c: Ctx): Promise<Built> {
       const fields = ["synthesiser_claims"];
       if (!run.row.claims_stored) return { content_status: "not_produced", schema_version: "room00.claims.v1", content: null, evidence: [], fields };
       const rows = await c.db.claims(run.id);
-      const claims = uniqueClaims(rows.map(r => ({ ...r, claim_text: r.claim_text, heading: r.heading, source: r.source, source_date: r.source_date, label: r.label }))).map((r) => ({ position: r.position, heading: r.heading, headings: r.headings, occurrences: r.occurrences, claim: r.claim_text, source: r.source ?? null, source_date: r.source_date ?? null, ...mapLabel(r.label) }));
+      const claims = uniqueClaims(rows.map(r => ({ ...r, id: r.id, source_url: r.source_url, retrieved_on: r.retrieved_on, claim_text: r.claim_text, heading: r.heading, source: r.source, source_date: r.source_date_text ?? r.source_date, label: r.label }))).map((r) => ({ position: r.position, claim_id: r.id ?? null, heading: r.heading, headings: r.headings, occurrences: r.occurrences, claim: r.claim_text, source: r.source ?? null, source_url: r.source_url ?? null, source_date: r.source_date ?? null, retrieved_on: r.retrieved_on ?? null, ...mapLabel(r.label) }));
       return {
         content_status: "structured",
         schema_version: "room00.claims.v1",
@@ -697,7 +704,7 @@ export async function handleAccess(
         ? { client: await db.ensureClient(String(params.hub_client_id), String(params.name)) }
         : { client: await db.attachClient(String(params.bg_client_id), String(params.hub_client_id)) };
     return { scope: key.scope, client_ref: log.client_ref, bg_client_id: null, engagement_id: null,
-      run_id: null, room: null, run_mode: null, run_status: null, version: null, locked: null,
+      run_id: null, room: null, run_mode: null, analysis_mode: null, run_status: null, version: null, locked: null,
       output_id: null, schema_version: `${name}.v1`, content_status: "structured", content,
       evidence: [], checkpoints: [], documents: [], provenance: null, legacy: null,
       earlier_versions_kept: null, generated_at: now() };
@@ -732,6 +739,8 @@ export async function handleAccess(
     legacy: c ? c.run.row.earlier_versions_kept === false : null,
     earlier_versions_kept: c ? (VERSIONED.includes(c.run.table) ? c.run.row.earlier_versions_kept === true : false) : null,
     generated_at: now(),
+    // Added 17 Dec 2026, after every earlier field: the analysis a Strategy Pipeline run performs.
+    analysis_mode: c ? modeOf(c.run) : null,
     ...extra,
   });
 

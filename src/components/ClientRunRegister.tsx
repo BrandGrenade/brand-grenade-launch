@@ -106,7 +106,7 @@ function RunTable({ job, onChanged }: { job: JobGroup; onChanged: () => void }) 
       <table className="w-full text-[13px] text-text-primary">
         <thead className="text-left text-label text-text-tertiary">
           <tr>
-            <th className="px-2 py-2">Job</th><th className="px-2">Room</th><th className="px-2">Brand</th><th className="px-2">Brief type</th>
+            <th className="px-2 py-2">Job</th><th className="px-2">Room</th><th className="px-2">Brand</th><th className="px-2">Mode</th>
             <th className="px-2">Run type</th><th className="px-2">Date</th><th className="px-2">Status</th><th className="px-2" />
           </tr>
         </thead>

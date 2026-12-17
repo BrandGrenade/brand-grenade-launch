@@ -38,7 +38,7 @@ function makeDb(versions: Record<string, VersionRow[]> = {}): Db {
     findRun: async (i) => runs.find((r) => r.id === i) ?? null,
     versions: async (_t, i) => versions[i] ?? [],
     claims: async () => [
-      { position: 1, heading: "H", claim_text: "Sales up", label: "verified", source: "FCAI" },
+      { id: "c-1", position: 1, heading: "H", claim_text: "Sales up", label: "verified", source: "FCAI", source_date: null, source_date_text: "2022-05" },
       { position: 2, heading: "H", claim_text: "Loved", label: "client_supplied" },
       { position: 3, heading: "H", claim_text: "Unknown", label: null },
     ],
@@ -126,6 +126,10 @@ describe("BG access point", () => {
       { claim: "Loved", bg_label: "client_supplied", label: "Client-supplied" },
       { claim: "Unknown", bg_label: null, label: "Missing" },
     ]);
+    // One record per claim: its ID, source document and stored label; URL and retrieval date are null when not held.
+    const claims = (r.content as any).claims;
+    expect(claims[0]).toMatchObject({ claim_id: "c-1", claim: "Sales up", source: "FCAI", source_url: null, source_date: "2022-05", retrieved_on: null, bg_label: "verified", label: "Verified" });
+    expect(claims.map((x: any) => x.bg_label)).toEqual(["verified", "client_supplied", null]);
     expect(mapLabel("not_checked").label).toBe("Not checked");
     expect(mapLabel("contradicted").label).toBe("Contradicted");
     expect(mapLabel("something_else")).toEqual({ bg_label: "something_else", label: "Missing" });
@@ -180,6 +184,44 @@ describe("BG access point", () => {
     expect(JSON.stringify(man)).not.toContain("Stage 2 text");
     const sbMan = await call(db, SB, "run_manifest", { client_ref: "hub-c1", run_id: RUN });
     expect((sbMan.content as any).outputs.every((o: any) => o.output_id.startsWith("stage16.") || o.output_id === "stage22_architecture")).toBe(true);
+  });
+
+  it("names the analysis mode on every Strategy Pipeline run; run_mode still says full or diagnostic", async () => {
+    const mdb = makeDb();
+    const base = (await mdb.findRun(DIAG))!;
+    const extra: RunRec[] = [
+      { table: "sessions", id: id(21), row: { ...base.row, id: id(21), brief_type: "campaign", validate_brief: { currentProposition: "Marlowe keeps its word" }, locked_at: "2026-12-01" } },
+      { table: "sessions", id: id(22), row: { ...base.row, id: id(22), brief_type: "campaign", exploration_brief: { mode: "turnaround" }, locked_at: "2026-12-01" } },
+      { table: "sessions", id: id(23), row: { ...base.row, id: id(23), brief_type: "campaign", exploration_brief: { mode: "headroom" }, locked_at: "2026-12-01" } },
+    ];
+    const find = mdb.findRun, list = mdb.listLinkedRuns;
+    mdb.findRun = async (i) => extra.find((r) => r.id === i) ?? find(i);
+    mdb.listLinkedRuns = async (c, e) => [...(await list(c, e)), ...extra];
+    const runs = ((await call(mdb, HUB, "list_runs", { client_ref: "hub-c1" })).content as any).runs;
+    const mode = (run: string) => runs.find((r: any) => r.run_id === run).analysis_mode;
+    expect([id(21), id(22), id(23), DIAG, RUN].map(mode)).toEqual(["validate", "turnaround", "headroom", "deal", "campaign"]);
+    expect(mode(SYNTH)).toBeNull();
+    expect(runs.find((r: any) => r.run_id === id(22)).run_mode).toBe("diagnostic");
+    for (const [run, want] of [[id(21), "validate"], [id(22), "turnaround"], [id(23), "headroom"]] as const) {
+      const man = await call(mdb, HUB, "run_manifest", { client_ref: "hub-c1", run_id: run });
+      expect(man.analysis_mode).toBe(want);
+      expect((man.content as any).analysis_mode).toBe(want);
+      expect((await call(mdb, HUB, "get_output", { client_ref: "hub-c1", run_id: run, version: 1, output_id: "stage02" })).analysis_mode).toBe(want);
+    }
+    // Reading the mode never writes to a locked run.
+    expect(extra.map((r) => r.row.locked_at)).toEqual(["2026-12-01", "2026-12-01", "2026-12-01"]);
+  });
+
+  it("serves a saved Valuation Input Brief with BG analysis labelled, leaving the saved text as stored", async () => {
+    const vdb = makeDb();
+    const run = (await vdb.findRun(DIAG))!;
+    const saved = "# VALUATION INPUT BRIEF\n\n**Current brand position:** Built to last\n\n**Evidence:** Client-supplied; source: Brief; date: 2026-10-01.\n\n- **Fame: 6/10.** Known.";
+    run.row.stage_16_valuation_output = saved;
+    const out = await call(vdb, HUB, "get_output", { client_ref: "hub-c1", run_id: DIAG, version: 1, output_id: "stage16.valuation" });
+    const text = (out.content as { text: string }).text;
+    expect(text).not.toContain("**Evidence:** Client-supplied");
+    expect(text).toContain(`BG analysis (not fact) · run ${DIAG} · Stage 10, Proposition Scoring.`);
+    expect(run.row.stage_16_valuation_output).toBe(saved);
   });
 
   it("T1: brief type and deal fields on run_manifest and list_runs", async () => {

@@ -30,7 +30,8 @@ it("test records are opt-in, never part of default runs", () => {
   const tests = toRegisterRuns(rows, undefined, true);
   expect(tests).toHaveLength(1);
   expect(tests[0]?.openHref).toBe("/pipeline?session=sess-1");
-  expect(tests[0]?.runType).toBe("Headroom · Test");
+  expect(tests[0]?.briefType).toBe("Headroom");
+  expect(tests[0]?.runType).toBe("Full · Test");
 });
 
 describe("sessionHasDeliverables", () => {
@@ -113,4 +114,14 @@ describe("toRegisterRuns documents links", () => {
     );
     expect(runs[0].documentsHref).toBeNull();
   });
+});
+
+it("shows the analysis mode, not 'Campaign · Diagnostic', for Validate, Turnaround and Headroom runs", () => {
+  const mk = (id: string, extra: Record<string, unknown>) => ({ ...baseSession, id, brief_type: "campaign", run_mode: "diagnostic", ...extra });
+  const rows = { ...empty, sessions: [
+    mk("v", { analysis_mode: "validate" }), mk("t", { analysis_mode: "turnaround" }), mk("h", { analysis_mode: "headroom" }),
+    mk("c", { analysis_mode: "campaign" }), mk("d", { brief_type: "deal", analysis_mode: "deal" }),
+  ] };
+  const shown = Object.fromEntries(toRegisterRuns(rows).map((r) => [r.id, `${r.briefType} · ${r.runType}`]));
+  expect(shown).toEqual({ v: "Validate · Diagnostic", t: "Turnaround · Diagnostic", h: "Headroom · Diagnostic", c: "Campaign · Diagnostic", d: "Deal · Diagnostic" });
 });

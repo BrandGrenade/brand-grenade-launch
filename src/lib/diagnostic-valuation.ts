@@ -1,7 +1,9 @@
 import { Stage9Schema, Stage10Schema, Stage11Schema, Stage13Schema, Stage10CurrentPositionSchema, Stage11CurrentPositionSchema, Stage13CurrentPositionSchema } from "./structured-output";
+import { relabelValuationEvidence } from "./valuation-evidence-label";
 import { VALUATION_DISCLAIMER, VALUATION_READER_GUIDE, DOCUMENT_FOOTER } from "./valuation-front-matter";
 
 type Run = {
+  id?: string | null;
   validate_brief?: unknown;
   brand_name: string; category: string; selected_smp?: string | null;
   stage_9_structured?: unknown; stage_10_structured?: unknown;
@@ -56,7 +58,7 @@ function credibility(row: Record<string, unknown>): string {
 
 /** Pure, structured-only assembly. No model, text-stage fallback, selection or scoring. */
 export function buildDiagnosticValuation(run: Run): string {
-  const doc = buildDiagnosticValuationDoc(run);
+  const doc = relabelValuationEvidence(buildDiagnosticValuationDoc(run), run);
   // Validate runs: generated propositions are comparators, never recommendations.
   return run.validate_brief ? comparatorWording(doc) : doc;
 }

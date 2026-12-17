@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { generateStrategicPlatformPdf } from "@/lib/pdf-generator";
 import { runStage16 } from "@/lib/stage16.functions";
 import { getValuationAddon } from '@/lib/addon-valuation.functions';
+import { relabelValuationEvidence } from '@/lib/valuation-evidence-label';
 import { ExecutiveSummaryExport } from '@/components/ExecutiveSummaryExport';
 import {
   buildPhase2Document,
@@ -208,7 +209,7 @@ function CompletePage() {
     supabase
       .from("sessions")
       .select(
-        `id, brand_name, category, brief_text, selected_smp, selected_smp_field_name, user_id, doc_consulting_url, doc_agency_url, doc_workshop_url, phase_2_status, run_mode, updated_at, created_at, stage_17_selected_territory, stage_18_selected_detonation, stage_22_brand_architecture, stage_22_distinctive_assets, checkpoint_a_confirmed, checkpoint_b_confirmed, checkpoint_c_confirmed, checkpoint_d_confirmed, checkpoint_e_confirmed, checkpoint_f_confirmed, strategy_signoff_confirmed, locked_big_idea_run_id, locked_big_idea, locked_campaign_line, locked_big_idea_lens, locked_big_idea_at, selection_rationale, locked_at, ${FULL_RUN_SESSION_COLUMNS}`,
+        `id, validate_brief, brand_name, category, brief_text, selected_smp, selected_smp_field_name, user_id, doc_consulting_url, doc_agency_url, doc_workshop_url, phase_2_status, run_mode, updated_at, created_at, stage_17_selected_territory, stage_18_selected_detonation, stage_22_brand_architecture, stage_22_distinctive_assets, checkpoint_a_confirmed, checkpoint_b_confirmed, checkpoint_c_confirmed, checkpoint_d_confirmed, checkpoint_e_confirmed, checkpoint_f_confirmed, strategy_signoff_confirmed, locked_big_idea_run_id, locked_big_idea, locked_campaign_line, locked_big_idea_lens, locked_big_idea_at, selection_rationale, locked_at, ${FULL_RUN_SESSION_COLUMNS}`,
       )
       .eq("id", sessionId)
       .maybeSingle()
@@ -216,6 +217,9 @@ function CompletePage() {
         if (cancelled) return;
         if (error) console.error("Failed to load session", error);
         let loaded = (data as unknown as SessionRow) ?? null;
+        const relabel = (row: SessionRow): SessionRow => row.stage_16_valuation_output
+          ? { ...row, stage_16_valuation_output: relabelValuationEvidence(row.stage_16_valuation_output, { id: row.id, validate_brief: (row as unknown as { validate_brief?: unknown }).validate_brief }) }
+          : row;
         if (loaded) {
           try {
             const addon = await getValuationAddonFn({ data: { sessionId } });
@@ -224,6 +228,7 @@ function CompletePage() {
             setLastError(e instanceof Error ? e.message : 'VALUATION_DOCUMENT_READ_FAILED');
           }
         }
+        if (loaded) loaded = relabel(loaded);
         if (cancelled) return;
         setSession(loaded);
         setLoading(false);
